@@ -246,6 +246,19 @@
         "monte-carlo-bellman-estimation"
       ],
       "redact": []
+    },
+    "2026-11-30": {
+      "title": {
+        "en": "Fitted value iteration as repeated regression; Monte Carlo estimation of the Bellman operator; maximization bias and double Q-learning; FQI, NFQI and the three levers; amortized action optimization: NFQCA, DDPG, TD3 and the SAC actor; Q-learning, DQN, replay buffer and target networks",
+        "fr": "L'itération de valeur ajustée comme suite de régressions ; estimation Monte Carlo de l'opérateur de Bellman ; biais de maximisation et double Q-learning ; FQI, NFQI et les trois leviers ; optimisation amortie des actions : NFQCA, DDPG, TD3 et l'acteur de SAC ; Q-learning, DQN, mémoire de rejeu et réseaux cibles"
+      },
+      "chapters": [
+        "monte-carlo-bellman-estimation",
+        "amortized-action-optimization",
+        "regularized-policy-learning",
+        "fitted-q-iteration"
+      ],
+      "redact": []
     }
   },
   "corrections": {
