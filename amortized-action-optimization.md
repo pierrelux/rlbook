@@ -145,7 +145,10 @@ bootstrapping amplifies those errors across updates.
 3. **Delayed policy updates.** The actor and EMA target networks update only
    every $d$ critic steps (typically $d = 2$), matching a larger relative inner
    critic budget ($K_q > K_\pi$) in {prf:ref}`nfqca` so critic errors settle
-   before supplying $\nabla_a q$ to the actor.
+   before supplying $\nabla_a q$ to the actor. A larger critic learning rate
+   serves the same purpose: in two-timescale stochastic approximation
+   {cite:p}`konda2002thesis`, the ratio $\alpha_\pi / \alpha_q$ tends to zero, so
+   that the critic tracks the value of a slowly changing actor.
 
 ```{prf:algorithm} Twin Delayed Deep Deterministic Policy Gradient (TD3)
 :label: td3

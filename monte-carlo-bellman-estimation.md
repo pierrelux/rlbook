@@ -1055,9 +1055,14 @@ $$
 \mathbb{E}\big[\max_a \{r(s,a) + \gamma \hat{\mu}_N(s,a)\}\big] \ge \mathbb{E}\big[r(s,a^\star) + \gamma \hat{\mu}_N(s,a^\star)\big] = r(s,a^\star) + \gamma \mu(s,a^\star) = (\Bellman v)(s).
 $$
 
-The inequality is strict whenever more than one action has a nonzero
-variance: the maximization picks whichever action received a positive noise,
-and that inflated estimate becomes the target. This is Jensen's inequality
+The gap between the two sides is the expectation of
+$\max_a \{r(s,a) + \gamma \hat{\mu}_N(s,a)\} - \{r(s,a^\star) + \gamma \hat{\mu}_N(s,a^\star)\}$,
+a nonnegative random variable. The inequality is therefore strict if and only
+if, with positive probability, the noisy estimate of some other action exceeds
+that of $a^\star$. When this happens, the maximization picks an action whose
+noise is favorable, and that inflated estimate becomes the target. If instead
+the estimate of $a^\star$ is always the largest, the estimates can be noisy
+and the maximum has no bias. The inequality itself is Jensen's inequality
 for the maximum, $\mathbb{E}[\max_a Y_a] \ge \max_a \mathbb{E}[Y_a]$, since
 the maximum is convex. The same inequality is the reason that deterministic
 policies are optimal in MDPs ({prf:ref}`stoch-policy-reduction`), where it
@@ -1120,7 +1125,8 @@ Y = r(s,\hat a) + \gamma \mu(s,\hat a) + \gamma \varepsilon_{\hat a}, \qquad \ha
 $$
 
 and the same $\varepsilon_{\hat a}$ that made $\hat a$ win is added to its
-value. Double Q-learning {cite}`van2016deep` breaks this coupling with two
+value. Double Q-learning, introduced by {cite:t}`vanhasselt2010double` with
+tables and extended to deep networks by {cite:t}`van2016deep`, breaks this coupling with two
 independent estimates of every action, $\hat{\mu}^{(1)}_N(s,a) = \mu(s,a) +
 \varepsilon^{(1)}_a$ and $\hat{\mu}^{(2)}_N(s,a) = \mu(s,a) + \varepsilon^{(2)}_a$,
 with $\varepsilon^{(1)}$ and $\varepsilon^{(2)}$ independent. The first

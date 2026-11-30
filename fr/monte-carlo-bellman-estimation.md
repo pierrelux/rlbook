@@ -402,9 +402,14 @@ $$
 \mathbb{E}\big[\max_a \{r(s,a) + \gamma \hat{\mu}_N(s,a)\}\big] \ge \mathbb{E}\big[r(s,a^\star) + \gamma \hat{\mu}_N(s,a^\star)\big] = r(s,a^\star) + \gamma \mu(s,a^\star) = (\Bellman v)(s).
 $$
 
-L'inégalité est stricte dès que plus d'une action a une variance non nulle :
-la maximisation retient l'action qui a reçu un bruit positif, et cette
-estimation gonflée devient la cible. C'est l'inégalité de Jensen pour le
+L'écart entre les deux membres est l'espérance de
+$\max_a \{r(s,a) + \gamma \hat{\mu}_N(s,a)\} - \{r(s,a^\star) + \gamma \hat{\mu}_N(s,a^\star)\}$,
+une variable aléatoire non négative. L'inégalité est donc stricte si et
+seulement si, avec une probabilité positive, l'estimation bruitée d'une autre
+action dépasse celle de $a^\star$. Dans ce cas, la maximisation retient une
+action dont le bruit est favorable, et cette estimation gonflée devient la
+cible. Si au contraire l'estimation de $a^\star$ est toujours la plus grande,
+les estimations peuvent être bruitées sans que le maximum soit biaisé. L'inégalité elle-même est l'inégalité de Jensen pour le
 maximum, $\mathbb{E}[\max_a Y_a] \ge \max_a \mathbb{E}[Y_a]$, puisque le
 maximum est convexe. La même inégalité explique pourquoi les politiques
 déterministes sont optimales dans les processus de décision markoviens
@@ -471,7 +476,8 @@ Y = r(s,\hat a) + \gamma \mu(s,\hat a) + \gamma \varepsilon_{\hat a}, \qquad \ha
 $$
 
 et le même $\varepsilon_{\hat a}$ qui a fait gagner $\hat a$ est ajouté à sa
-valeur. Le double Q-learning {cite}`van2016deep` rompt ce couplage au moyen de
+valeur. Le double Q-learning, introduit par {cite:t}`vanhasselt2010double` dans
+le cas tabulaire et étendu aux réseaux profonds par {cite:t}`van2016deep`, rompt ce couplage au moyen de
 deux estimations indépendantes de chaque action,
 $\hat{\mu}^{(1)}_N(s,a) = \mu(s,a) + \varepsilon^{(1)}_a$ et
 $\hat{\mu}^{(2)}_N(s,a) = \mu(s,a) + \varepsilon^{(2)}_a$, où
