@@ -10,671 +10,278 @@ kernelspec:
   language: python
   name: python3
 ---
+
 # Policy Gradients and Actor-Critic
 
-The previous chapters optimized policies through Q-functions, soft Bellman
-relations, or path-consistency equations. Can expected return itself supply the
-policy objective without differentiating the environment dynamics? The score
-function estimator applies directly to trajectories because the policy terms
-are the only factors in their probability law that depend on the policy
-parameters.
+The previous chapters derived policies from Q-functions, soft Bellman targets,
+or path-consistency residuals. Direct policy optimization instead differentiates
+expected return $J(\boldsymbol{w})$ with respect to the policy parameters
+$\boldsymbol{w}$ without differentiating the environment dynamics.
 
-The estimator requires only the ability to evaluate and differentiate $\log
-\pi_{\boldsymbol{w}}(a|s)$, so it also works with discrete actions where
-reparameterization is unavailable.
+Applying the score-function estimator of
+[Gradient Estimation](gradient-estimation.md) to trajectories gives REINFORCE.
+Because raw trajectory gradients have high variance, we reduce variance in
+stages: causality, state-dependent baselines, generalized advantage estimation
+(GAE), and clipped importance-weighted surrogates (PPO). We then derive the
+discounted Policy Gradient Theorem via the Implicit Function Theorem, connect
+it to two-timescale actor-critic methods, and close with pathwise Stochastic
+Value Gradients (SVG).
 
-Let $G(\tau) \equiv \sum_{t=0}^T r(s_t, a_t)$ be the sum of undiscounted rewards in a trajectory $\tau$. The stochastic optimization problem we face is to maximize:
+::::{admonition} Learning Goals
+:class: note
 
-$$
-J(\boldsymbol{w}) = \mathbb{E}_{\tau \sim p(\tau;\boldsymbol{w})}[G(\tau)]
-$$
+After completing this chapter, you should be able to:
+- Derive REINFORCE from the trajectory score-function estimator and explain why transition dynamics drop out
+- Reduce policy-gradient variance via reward-to-go, state-dependent baselines, and generalized advantage estimation (GAE)
+- Interpret the surrogate loss and derive the clipped importance-sampling objective of PPO
+- Derive the discounted Policy Gradient Theorem via the Implicit Function Theorem and interpret normalized discounted state visitation
+- Contrast score-function policy gradients with pathwise Stochastic Value Gradients ($\text{SVG}(0)$ through $\text{SVG}(\infty)$)
 
-where $\tau = (s_0,a_0,s_1,a_1,...)$ is a trajectory and $G(\tau)$ is the total return. 
-Applying the score function estimator, we get:
+**Prerequisites:** score-function and reparameterization estimators ([Gradient Estimation](gradient-estimation.md)), Neumann series and discounted MDPs ([Infinite-Horizon MDPs](infinite-horizon-mdps.md)), and the Implicit Function Theorem.
+::::
 
-$$
-\begin{align*}
-\nabla_{\boldsymbol{w}}J(\boldsymbol{w}) &= \nabla_{\boldsymbol{w}}\mathbb{E}_{\tau}[G(\tau)] \\
-&= \mathbb{E}_{\tau}\left[G(\tau)\nabla_{\boldsymbol{w}}\log p(\tau;\boldsymbol{w})\right] \\
-&= \mathbb{E}_{\tau}\left[G(\tau)\nabla_{\boldsymbol{w}}\sum_{t=0}^T\log \pi_{\boldsymbol{w}}(a_t|s_t)\right] \\
-&= \mathbb{E}_{\tau}\left[G(\tau)\sum_{t=0}^T\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\right]
-\end{align*}
-$$
+## REINFORCE and Baselines
 
-We have eliminated the need to know the transition probabilities in this estimator since the probability of a trajectory factorizes as:
-
-$$
-p(\tau;\boldsymbol{w}) = p(s_0)\prod_{t=0}^T \pi_{\boldsymbol{w}}(a_t|s_t)p(s_{t+1}|s_t,a_t)
-$$
-
-Therefore, only the policy depends on $\boldsymbol{w}$. When taking the logarithm of this product, we get a sum where all the $\boldsymbol{w}$-independent terms vanish. The final estimator samples trajectories under the distribution $p(\tau; \boldsymbol{w})$ and computes:
+Let $G(\tau) \equiv \sum_{t=0}^T r(s_t, a_t)$ be the undiscounted return of a
+trajectory $\tau = (s_0, a_0, \ldots, s_T, a_T)$, and maximize
+$J(\boldsymbol{w}) = \mathbb{E}_{\tau \sim p(\tau; \boldsymbol{w})}[G(\tau)]$.
+Because the trajectory density factorizes as
 
 $$
-\nabla_{\boldsymbol{w}}J(\boldsymbol{w}) \approx \frac{1}{N}\sum_{i=1}^N\left[G(\tau^{(i)})\sum_{t=0}^T\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t^{(i)}|s_t^{(i)})\right]
+p(\tau; \boldsymbol{w}) = p(s_0)\prod_{t=0}^T \pi_{\boldsymbol{w}}(a_t \mid s_t)\,p(s_{t+1} \mid s_t, a_t),
 $$
 
-This is a direct application of the score function estimator. However, we rarely use this form in practice and instead make several improvements to further reduce the variance.
-
-### Leveraging Conditional Independence 
-
-Given the Markov property of the MDP, rewards $r_k$ for $k < t$ are conditionally independent of action $a_t$ given the history $h_t = (s_0,a_0,...,s_{t-1},a_{t-1},s_t)$. This allows us to only need to consider future rewards when computing policy gradients.
+taking logs drops all dynamics terms. Applying the score-function estimator
+({eq}`eq:score-function-estimator`) gives
 
 $$
-\begin{align*}
-\nabla_{\boldsymbol{w}}J(\boldsymbol{w}) &= \mathbb{E}_{\tau}\left[\sum_{t=0}^T\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\sum_{k=0}^T r_k\right] \\
-&= \mathbb{E}_{\tau}\left[\sum_{t=0}^T\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\left(\sum_{k=0}^{t-1} r_k + \sum_{k=t}^T r_k\right)\right] \\
-&= \mathbb{E}_{\tau}\left[\sum_{t=0}^T\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\sum_{k=t}^T r_k\right]
-\end{align*}
+\nabla_{\boldsymbol{w}} J(\boldsymbol{w})
+= \mathbb{E}_{\tau}\left[G(\tau)\sum_{t=0}^T \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t \mid s_t)\right].
 $$
 
-The conditional independence assumption means that the term $\mathbb{E}_{\tau}\left[\sum_{t=0}^T\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\sum_{k=0}^{t-1} r_k \right]$ vanishes. To see this, factor the trajectory distribution as:
+This requires only differentiating $\log \pi_{\boldsymbol{w}}(a \mid s)$ and
+works for discrete or continuous actions without a model.
+
+Every policy satisfies the **zero-mean score identity**:
 
 $$
-p(\tau) = p(s_0,...,s_t,a_0,...,a_{t-1}) \pi_{\boldsymbol{w}}(a_t|s_t) p(s_{t+1},...,s_T,a_{t+1},...,a_T|s_t,a_t)
-$$
-
-We can now re-write a single term of this summation as: 
-
-$$
-\mathbb{E}_{\tau}\left[\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\sum_{k=0}^{t-1} r_k\right] = \mathbb{E}_{s_{0:t},a_{0:t-1}}\left[\sum_{k=0}^{t-1} r_k \, \mathbb{E}_{a_t}\left[\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\right]\right]
-$$
-
-The inner expectation is zero because 
-
-$$
-\begin{align*}
-\mathbb{E}_{a_t}\left[\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\right] &= \int \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\pi_{\boldsymbol{w}}(a_t|s_t)da_t \\
-&= \int \frac{\nabla_{\boldsymbol{w}}\pi_{\boldsymbol{w}}(a_t|s_t)}{\pi_{\boldsymbol{w}}(a_t|s_t)}\pi_{\boldsymbol{w}}(a_t|s_t)da_t \\
-&= \int \nabla_{\boldsymbol{w}}\pi_{\boldsymbol{w}}(a_t|s_t)da_t \\
-&= \nabla_{\boldsymbol{w}}\int \pi_{\boldsymbol{w}}(a_t|s_t)da_t \\
-&= \nabla_{\boldsymbol{w}}1 = 0
-\end{align*}
+\mathbb{E}_{a_t \sim \pi_{\boldsymbol{w}}(\cdot \mid s_t)}\big[\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t \mid s_t)\big]
+= \int \nabla_{\boldsymbol{w}}\pi_{\boldsymbol{w}}(a_t \mid s_t)\,da_t
+= \nabla_{\boldsymbol{w}} 1 = 0.
 $$ (eq:score-function-zero-mean)
 
-The Monte Carlo estimator becomes:
+Because past rewards $r_k$ ($k < t$) are determined before $a_t$ is sampled,
+conditioning on the history up to $s_t$ sends their cross-terms to zero:
+$\mathbb{E}[\nabla_{\boldsymbol{w}}\log\pi_{\boldsymbol{w}}(a_t \mid s_t)\sum_{k=0}^{t-1} r_k] = 0$.
+Dropping past rewards leaves only the **reward-to-go** $G_t = \sum_{k=t}^T r_k$,
+which lowers variance without introducing bias:
 
 $$
-\nabla_{\boldsymbol{w}}J(\boldsymbol{w}) \approx \frac{1}{N}\sum_{i=1}^N\left[\sum_{t=0}^T\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t^{(i)}|s_t^{(i)})\sum_{k=t}^T r_k^{(i)}\right]
+\nabla_{\boldsymbol{w}} J(\boldsymbol{w})
+= \mathbb{E}_{\tau}\left[\sum_{t=0}^T \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t \mid s_t)\, G_t\right].
 $$
-
-This gives us the REINFORCE algorithm:
 
 ```{prf:algorithm} REINFORCE
 :label: reinforce
 
-**Input:** Policy parameterization $\pi_{\boldsymbol{w}}(a|s)$  
-**Output:** Updated policy parameters $\boldsymbol{w}$  
-**Hyperparameters:** Learning rate $\alpha$, number of episodes $N$, episode length $T$
+**Input:** Policy $\pi_{\boldsymbol{w}}(a \mid s)$, learning rate $\alpha$, episodes $N$, horizon $T$
 
-1. Initialize parameters $\boldsymbol{w}$
-2. For episode = 1, ..., $N$ do:
-   1. Collect trajectory $\tau = (s_0, a_0, r_0, ..., s_T, a_T, r_T)$ using policy $\pi_{\boldsymbol{w}}(a|s)$
-   2. Compute returns: $G_t = \sum_{k=t}^T r_k$ for $t = 0, ..., T$
-   3. Compute gradient estimate: $\hat{g} = \sum_{t=0}^T \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t) G_t$
-   4. Update policy: $\boldsymbol{w} \leftarrow \boldsymbol{w} + \alpha \hat{g}$
-3. Return $\boldsymbol{w}$
+**Output:** Updated parameters $\boldsymbol{w}$
+
+1. Initialize $\boldsymbol{w}$
+2. **for** episode $= 1, \ldots, N$ **do**
+    1. Roll out $\tau = (s_0, a_0, r_0, \ldots, s_T, a_T, r_T)$ using $\pi_{\boldsymbol{w}}$
+    2. Compute returns $G_t = \sum_{k=t}^T r_k$ for $t = 0, \ldots, T$
+    3. Update $\boldsymbol{w} \leftarrow \boldsymbol{w} + \alpha \sum_{t=0}^T \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t \mid s_t)\, G_t$
+3. **return** $\boldsymbol{w}$
 ```
 
-The benefit of this estimator compared to the naive one (which would weight each score function by the full trajectory return $G(\tau)$) is that it generally has less variance. This variance reduction arises from the conditional independence structure we exploited: past rewards do not depend on future actions. More formally, this estimator is an instance of a variance reduction technique known as the Extended Conditional Monte Carlo Method.
+In automatic differentiation frameworks, this update is written as minimizing a
+**surrogate loss** $L_{\text{surr}}(\boldsymbol{w}) = -\sum_{t=0}^T \log \pi_{\boldsymbol{w}}(a_t \mid s_t)\, G_t$
+with $G_t$ detached from the computation graph. Note that $L_{\text{surr}}$ is
+not the expected return $J(\boldsymbol{w})$: its scalar value has no direct
+meaning, and its gradient is valid only at the parameters $\boldsymbol{w}$ that
+collected the trajectory.
 
-#### The Surrogate Loss Perspective
+To reduce variance further, recall that for any estimator $Z$ and zero-mean
+control variate $C$, $Z_{\text{cv}} = Z - \alpha C$ remains unbiased with
+variance $\operatorname{Var}(Z) + \alpha^2 \operatorname{Var}(C) - 2\alpha\operatorname{Cov}(Z, C)$,
+minimized at $\alpha^* = \operatorname{Cov}(Z, C)/\operatorname{Var}(C)$.
 
-The algorithm above computes a gradient estimate $\hat{g}$ explicitly. In practice, implementations using automatic differentiation frameworks take a different approach: they define a **surrogate loss** whose gradient matches the REINFORCE estimator. For a single trajectory, consider:
-
-$$
-L_{\text{surrogate}}(\boldsymbol{w}) = -\sum_{t=0}^T \log \pi_{\boldsymbol{w}}(a_t|s_t) \, G_t
-$$
-
-where the returns $G_t$ and actions $a_t$ are treated as fixed constants (detached from the computation graph). Taking the gradient with respect to $\boldsymbol{w}$:
-
-$$
-\nabla_{\boldsymbol{w}} L_{\text{surrogate}} = -\sum_{t=0}^T \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t) \, G_t
-$$
-
-Minimizing this surrogate loss via gradient descent yields the same update as maximizing expected return via REINFORCE. The negative sign converts our maximization problem into a minimization suitable for standard optimizers.
-
-This surrogate loss is **not** the expected return $J(\boldsymbol{w})$ we are trying to maximize. It is a computational device that produces the correct gradient at the current parameter values. Several properties distinguish it from a true loss function:
-
-1. **It changes each iteration.** The returns $G_t$ come from trajectories sampled under the current policy. After updating $\boldsymbol{w}$, we must collect new trajectories and construct a new surrogate loss.
-
-2. **Its value is not meaningful.** Unlike supervised learning where the loss measures prediction error, the numerical value of $L_{\text{surrogate}}$ has no direct interpretation. Only its gradient matters.
-
-3. **It is valid only locally.** The surrogate loss provides the correct gradient only at the parameters used to collect the data. Moving far from those parameters invalidates the gradient estimate.
-
-This perspective explains why policy gradient code often looks different from the pseudocode above. Instead of computing $\hat{g}$ explicitly, implementations define the surrogate loss and call `loss.backward()`:
-
-```python
-# Surrogate loss implementation (single trajectory)
-log_probs = [policy.log_prob(a_t, s_t) for s_t, a_t in trajectory]
-returns = compute_returns(rewards)
-surrogate_loss = -sum(lp * G for lp, G in zip(log_probs, returns))
-surrogate_loss.backward()  # computes REINFORCE gradient
-optimizer.step()
-```
-
-### Variance Reduction via Control Variates
-
-Recall that the REINFORCE gradient estimator, after leveraging conditional independence, takes the form:
+At timestep $t$, let $Z_t = \nabla_{\boldsymbol{w}}\log\pi_{\boldsymbol{w}}(a_t \mid s_t)\, G_t$
+and choose $C_t = \nabla_{\boldsymbol{w}}\log\pi_{\boldsymbol{w}}(a_t \mid s_t)\, b(s_t)$
+for any state-dependent **baseline** $b(s_t)$. By {eq}`eq:score-function-zero-mean`,
+$\mathbb{E}[C_t \mid s_t] = 0$, so subtracting $b(s_t)$ introduces no bias:
 
 $$
-\nabla_{\boldsymbol{w}}J(\boldsymbol{w}) \approx \frac{1}{N}\sum_{i=1}^N\left[\sum_{t=0}^T\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t^{(i)}|s_t^{(i)})\sum_{k=t}^T r_k^{(i)}\right]
+\nabla_{\boldsymbol{w}} J(\boldsymbol{w})
+= \mathbb{E}_{\tau}\left[\sum_{t=0}^T \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t \mid s_t)\,\big(G_t - b(s_t)\big)\right].
 $$
 
-This is a sum over trajectories and timesteps. The gradient contribution at timestep $t$ of trajectory $i$ is:
+Minimizing the trace of the gradient covariance with respect to $b(s_t)$ yields
+the variance-minimizing baseline
 
 $$
-\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t^{(i)}|s_t^{(i)})\sum_{k=t}^T r_k^{(i)}
+b^*(s_t) = \frac{\mathbb{E}_{a_t \mid s_t}\big[\|\nabla_{\boldsymbol{w}}\log\pi_{\boldsymbol{w}}(a_t \mid s_t)\|^2 G_t\big]}{\mathbb{E}_{a_t \mid s_t}\big[\|\nabla_{\boldsymbol{w}}\log\pi_{\boldsymbol{w}}(a_t \mid s_t)\|^2\big]}.
 $$
 
-While unbiased, this estimator suffers from high variance because the return $\sum_{k=t}^T r_k$ can vary significantly across trajectories even for the same state-action pair. The control variate method provides a principled way to reduce this variance.
+Treating the score norm as approximately constant across actions recovers the
+standard choice $b(s_t) = v^{\pi_{\boldsymbol{w}}}(s_t)$, learned by regressing
+a parametric value function $v(s; \boldsymbol{\theta})$ onto sampled returns
+(policy evaluation for the *current* policy $\pi_{\boldsymbol{w}}$, rather than
+$v^*$). Replacing $G_t$ in {prf:ref}`reinforce` with $G_t - v(s_t; \boldsymbol{\theta})$
+gives REINFORCE with a baseline, where $G_t - v(s_t; \boldsymbol{\theta})$ is a
+Monte Carlo estimate of the **advantage** $A^{\pi}(s_t, a_t) = q^{\pi}(s_t, a_t) - v^{\pi}(s_t)$.
 
-#### General Control Variate Theory
+## Generalized Advantage Estimation
 
-For a general estimator $Z$ of some quantity $\mu = \mathbb{E}[Z]$, and a control variate $C$ with known expectation $\mathbb{E}[C]=0$, we can construct:
-
-$$
-Z_{\text{cv}} = Z - \alpha C
-$$
-
-This remains unbiased since $\mathbb{E}[Z_{\text{cv}}] = \mathbb{E}[Z] - \alpha\mathbb{E}[C] = \mathbb{E}[Z]$. The variance is:
-
-$$
-\text{Var}(Z_{\text{cv}}) = \text{Var}(Z) + \alpha^2\text{Var}(C) - 2\alpha\text{Cov}(Z,C)
-$$
-
-The $-2\alpha\text{Cov}(Z,C)$ term is what enables variance reduction. If $Z$ and $C$ are positively correlated, we can choose $\alpha > 0$ to make this term negative and large in magnitude, reducing the overall variance. However, the $\alpha^2\text{Var}(C)$ term grows quadratically with $\alpha$, so if we make $\alpha$ too large, this quadratic term will eventually dominate and the variance will increase rather than decrease. The variance as a function of $\alpha$ is a parabola opening upward, with a unique minimum. Setting $\frac{d}{d\alpha}\text{Var}(Z_{\text{cv}}) = 0$ gives:
-
-$$
-\alpha^* = \frac{\text{Cov}(Z,C)}{\text{Var}(C)}
-$$
-
-This is the coefficient from ordinary least squares regression: we predict the estimator $Z$ using the control variate $C$ as the predictor. Since $\mathbb{E}[C] = 0$, the linear model is $Z \approx \mathbb{E}[Z] + \alpha^* C$, where $\alpha^*$ is the OLS slope coefficient. The control variate estimator $Z_{\text{cv}} = Z - \alpha^* C$ computes the residual: the part of $Z$ that cannot be explained by $C$. 
-
-Substituting $\alpha^*$ into the variance formula yields:
+Monte Carlo returns $G_t$ still suffer from high variance over long horizons
+and ignore the value predictions $v(s_{t+1}), v(s_{t+2}), \ldots$ at future
+states. Reintroducing a discount factor $\gamma \in (0, 1]$ into the return
+$G_t = \sum_{l=0}^{T-t} \gamma^l r_{t+l}$ and defining the one-step **TD
+residual** $\delta_t = r_t + \gamma v(s_{t+1}) - v(s_t)$, telescoping
+$G_t - v(s_t) = \delta_t + \gamma(G_{t+1} - v(s_{t+1}))$ yields the exact
+identity
 
 $$
-\text{Var}(Z_{\text{cv}}) = \text{Var}(Z) - \frac{[\text{Cov}(Z,C)]^2}{\text{Var}(C)} = (1 - R^2) \text{Var}(Z)
+G_t - v(s_t) = \sum_{l=0}^{T-t} \gamma^l \delta_{t+l}.
 $$
 
-where $R^2 = \frac{[\text{Cov}(Z,C)]^2}{\text{Var}(Z)\text{Var}(C)}$ is the coefficient of determination from regressing $Z$ on $C$. The variance reduction is $R^2 \text{Var}(Z)$: the better $C$ predicts $Z$, the more variance we eliminate.
-
-#### Application to REINFORCE
-
-In the reinforcement learning setting, our REINFORCE gradient estimator is a sum over timesteps: $\sum_{t=0}^T Z_t$ where each $Z_t$ represents the gradient contribution at timestep $t$. We apply control variates separately to each term. Since $\text{Var}(\sum_t Z_t) = \sum_t \text{Var}(Z_t) + \sum_{t \neq s} \text{Cov}(Z_t, Z_s)$, reducing the variance of each $Z_t$ reduces the total variance, though we do not explicitly address the cross-timestep covariance terms.
-
-For a given trajectory at state $s_t$, the gradient contribution at time $t$ is:
+**Generalized Advantage Estimation (GAE)** introduces a shrinkage parameter
+$\lambda \in [0, 1]$ that geometrically downweights distant residuals:
 
 $$
-Z_t = \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\sum_{k=t}^T r_k
-$$
-
-This is the product of the score function $\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)$ and the return-to-go $\sum_{k=t}^T r_k$. We can subtract any state-dependent function $b(s_t)$ from the return without introducing bias, as long as $b(s_t)$ does not depend on $a_t$. This is because:
-
-$$
-\mathbb{E}_{a_t \sim \pi_{\boldsymbol{w}}(\cdot|s_t)}\left[\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)b(s_t)\right] = b(s_t)\mathbb{E}_{a_t}\left[\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\right] = 0
-$$
-
-where the last equality follows from the score function identity {eq}`eq:score-function-zero-mean`.
-
-We can now define our control variate as:
-
-$$
-C_t = \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t) \cdot b(s_t)
-$$
-
-where $b(s_t)$ is a **baseline function** that depends only on the state. This satisfies $\mathbb{E}[C_t|s_t] = 0$. Our control variate estimator becomes:
-
-$$
-Z_{t,\text{cv}} = Z_t - C_t = \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\left(\sum_{k=t}^T r_k - b(s_t)\right)
-$$
-
-The optimal baseline $b^*(s_t)$ minimizes the variance. To find it, consider the scalar parameter case for simplicity. Write $g(a_t) \equiv \nabla_w \log \pi_w(a_t|s_t)$ and $G_t = \sum_{k=t}^T r_k$. We want to minimize:
-
-$$
-b^*(s_t) = \arg\min_{b} \text{Var}_{a_t \sim \pi_{\boldsymbol{w}}(\cdot|s_t)}\left[g(a_t)(G_t - b)\right]
-$$
-
-Since the mean does not depend on $b$, minimizing the variance is equivalent to minimizing the second moment $\mathbb{E}[g(a_t)^2(G_t - b)^2|s_t]$. Expanding and taking the derivative with respect to $b$ gives:
-
-$$
-b^*(s_t) = \frac{\mathbb{E}_{a_t|s_t}\left[g(a_t)^2 G_t\right]}{\mathbb{E}_{a_t|s_t}\left[g(a_t)^2\right]}
-$$
-
-For vector-valued parameters $\boldsymbol{w}$, we minimize a scalar proxy such as the trace of the covariance matrix, which yields the same formula with $\|\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\|^2$ in place of $g(a_t)^2$:
-
-$$
-b^*(s_t) = \frac{\mathbb{E}_{a_t|s_t}\left[\|\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\|^2 G_t\right]}{\mathbb{E}_{a_t|s_t}\left[\|\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\|^2\right]}
-$$
-
-This is the exact optimal baseline: a weighted average of returns where the weights are the squared norms of the score function. In practice, we treat the squared norm as roughly constant across actions at a given state, which leads to the simpler and widely used choice:
-
-$$
-b(s_t) \approx \mathbb{E}[G_t|s_t] = v^{\pi_{\boldsymbol{w}}}(s_t)
-$$
-
-With this approximation, the variance-reduced gradient contribution at timestep $t$ becomes:
-
-$$
-Z_{\text{cv},t} = \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\left(\sum_{k=t}^T r_k - v^{\pi_{\boldsymbol{w}}}(s_t)\right)
-$$
-
-The term in parentheses is exactly the **advantage function**: $A^{\pi_{\boldsymbol{w}}}(s_t, a_t) = q^{\pi_{\boldsymbol{w}}}(s_t, a_t) - v^{\pi_{\boldsymbol{w}}}(s_t)$, where the Q-function is approximated by the Monte Carlo return $\sum_{k=t}^T r_k$. The full gradient estimate for a trajectory is then the sum over all timesteps:
-
-$$
-\hat{g} = \sum_{t=0}^T Z_{\text{cv},t} = \sum_{t=0}^T \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\left(G_t - v^{\pi_{\boldsymbol{w}}}(s_t)\right)
-$$
-
-
-In practice, we do not have access to the true value function and must learn it. Unlike the methods in the [amortization chapter](amortized-action-optimization.md), where we learned value functions to approximate the *optimal* Q-function, here our goal is **policy evaluation**: estimating the value of the *current* policy $\pi_{\boldsymbol{w}}$. The same function approximation techniques apply, but we target $v^{\pi_{\boldsymbol{w}}}$ rather than $v^*$. The simplest approach is to regress from states to Monte Carlo returns, learning what {cite:t}`williams1992reinforce` called a "baseline": 
-
-```{prf:algorithm} Policy Gradient with Simple Baseline
-:label: policy-grad-baseline
-
-**Input:** Policy parameterization $\pi_{\boldsymbol{w}}(a|s)$, baseline function $b(s;\boldsymbol{\theta})$  
-**Output:** Updated policy parameters $\boldsymbol{w}$  
-**Hyperparameters:** Learning rates $\alpha_w$, $\alpha_\theta$, number of episodes $N$, episode length $T$
-
-1. Initialize parameters $\boldsymbol{w}$, $\boldsymbol{\theta}$
-2. For episode = 1, ..., $N$ do:
-   1. Collect trajectory $\tau = (s_0, a_0, r_0, ..., s_T, a_T, r_T)$ using policy $\pi_{\boldsymbol{w}}(a|s)$
-   2. Compute returns: $G_t = \sum_{k=t}^T r_k$ for $t = 0, ..., T$
-   3. Update baseline: $\boldsymbol{\theta} \leftarrow \boldsymbol{\theta} - \alpha_\theta \nabla_{\boldsymbol{\theta}}\sum_{t=0}^T (G_t - b(s_t;\boldsymbol{\theta}))^2$
-   4. Compute gradient estimate: $\hat{g} = \sum_{t=0}^T \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)(G_t - b(s_t;\boldsymbol{\theta}))$
-   5. Update policy: $\boldsymbol{w} \leftarrow \boldsymbol{w} + \alpha_w \hat{g}$
-3. Return $\boldsymbol{w}$
-```
-
-When implementing this algorithm nowadays, we always use mini-batching to make full use of our GPUs. Therefore, a more representative variant for this algorithm would be: 
-
-
-```{prf:algorithm} Policy Gradient with Optimal Control Variate and Mini-batches
-:label: policy-grad-cv-batch
-
-**Input:** Policy parameterization $\pi_{\boldsymbol{w}}(a|s)$, value function $v(s;\boldsymbol{\theta})$  
-**Output:** Updated policy parameters $\boldsymbol{w}$  
-**Hyperparameters:** Learning rates $\alpha_w$, $\alpha_\theta$, number of iterations $N$, episode length $T$, batch size $B$, mini-batch size $M$
-
-1. Initialize parameters $\boldsymbol{w}$, $\boldsymbol{\theta}$
-2. For iteration = 1, ..., N:
-    1. Initialize empty buffer $\mathcal{D}$
-    2. For b = 1, ..., B:
-        1. Collect trajectory $\tau_b = (s_0, a_0, r_0, ..., s_T, a_T, r_T)$ using policy $\pi_{\boldsymbol{w}}(a|s)$
-        2. Compute returns: $G_t = \sum_{k=t}^T r_k$ for all t
-        3. Store tuple $(s_t, a_t, G_t)_{t=0}^T$ in $\mathcal{D}$
-    3. For value_epoch = 1, ..., K:
-        1. Sample mini-batch $\mathcal{B}_v$ of size $M$ from $\mathcal{D}$
-        2. Compute value loss: $L_v = \frac{1}{M}\sum_{(s,a,G) \in \mathcal{B}_v} (v(s;\boldsymbol{\theta}) - G)^2$
-        3. Update value function: $\boldsymbol{\theta} \leftarrow \boldsymbol{\theta} - \alpha_\theta \nabla_{\boldsymbol{\theta}}L_v$
-    4. Compute advantages: $A(s,a) = G - v(s;\boldsymbol{\theta})$ for all $(s,a,G) \in \mathcal{D}$
-    5. Normalize advantages: $A \leftarrow \frac{A - \mu_A}{\sigma_A}$
-    6. For policy_epoch = 1, ..., J:
-        1. Sample mini-batch $\mathcal{B}_\pi$ of size $M$ from $\mathcal{D}$
-        2. Compute policy loss: $L_\pi = -\frac{1}{M}\sum_{(s,a,A) \in \mathcal{B}_\pi} \log \pi_{\boldsymbol{w}}(a|s)A$
-        3. Update policy: $\boldsymbol{w} \leftarrow \boldsymbol{w} - \alpha_w \nabla_{\boldsymbol{w}}L_\pi$
-3. Return $\boldsymbol{w}$
-```
-
-The value function is trained by regressing states directly to their sampled Monte Carlo returns $G$. Advantage normalization (step 2.5) is not part of the optimal baseline derivation but improves optimization in practice and is standard in modern implementations.
-
-### Generalized Advantage Estimation
-
-The baseline construction gave us a gradient estimator of the form:
-
-$$
-\nabla_{\boldsymbol{w}}J(\boldsymbol{w}) \approx \frac{1}{N}\sum_{i=1}^N \sum_{t=0}^T \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t^{(i)}|s_t^{(i)}) \left(G_t^{(i)} - v(s_t^{(i)})\right)
-$$
-
-where $G_t = \sum_{k=t}^T r_k$ is the Monte Carlo return from time $t$. For each visited state-action pair $(s_t, a_t)$, the term in parentheses
-
-$$
-\widehat{A}_t^{\text{MC}} = G_t - v(s_t)
-$$
-
-is a Monte Carlo estimate of the advantage $A^{\pi}(s_t, a_t) = q^{\pi}(s_t, a_t) - v^{\pi}(s_t)$. If the baseline equals the true value function, $v = v^{\pi}$, then $\mathbb{E}[\widehat{A}_t^{\text{MC}} | s_t, a_t] = A^{\pi}(s_t, a_t)$, so this estimator is unbiased.
-
-However, as an estimator it has two limitations. First, it has high variance because $G_t$ depends on all future rewards. Second, it uses the value function only as a baseline, not as a predictor of long-term returns. We essentially discard the information in $v(s_{t+1}), v(s_{t+2}), \ldots$
-
-GAE addresses these issues by constructing a family of estimators that interpolate between pure Monte Carlo and pure bootstrapping. A parameter $\lambda$ controls the bias-variance tradeoff.
-
-#### Decomposing the Monte Carlo Advantage
-
-Fix a value function $v(s)$ (not necessarily equal to $v^{\pi}$) and define the one-step **residual**:
-
-$$
-\delta_t = r_t + \gamma v(s_{t+1}) - v(s_t)
-$$
-
-Start from the Monte Carlo advantage and add and subtract $\gamma v(s_{t+1})$:
-
-$$
-\begin{align*}
-G_t - v(s_t) &= r_t + \gamma G_{t+1} - v(s_t) \\
-&= r_t + \gamma v(s_{t+1}) - v(s_t) + \gamma(G_{t+1} - v(s_{t+1})) \\
-&= \delta_t + \gamma(G_{t+1} - v(s_{t+1}))
-\end{align*}
-$$
-
-Applying this decomposition recursively yields:
-
-$$
-G_t - v(s_t) = \sum_{l=0}^{T-t} \gamma^l \delta_{t+l}
-$$
-
-The Monte Carlo advantage is exactly the discounted sum of future residuals. This is an algebraic identity, not an approximation.
-
-The sequence $\{\delta_{t+l}\}_{l \geq 0}$ provides incremental corrections to the value function as we move forward in time. The term $\delta_t$ depends only on $(s_t, a_t, s_{t+1})$; $\delta_{t+1}$ depends on $(s_{t+1}, a_{t+1}, s_{t+2})$, and so on. As $l$ increases, the corrections become more noisy (they depend on more random outcomes) and more sensitive to errors in the value function at later states. Although the full sum is unbiased when $v = v^{\pi}$, it can have high variance and can be badly affected by approximation error in $v$.
-
-#### GAE as a Shrinkage Estimator
-
-The decomposition above suggests a family of estimators that downweight residuals farther in the future. Let $\lambda \in [0,1]$ and define:
-
-$$
-A_t^{\lambda} = \sum_{l=0}^{T-t} (\gamma\lambda)^l \delta_{t+l}
+A_t^{\lambda} = \sum_{l=0}^{T-t} (\gamma \lambda)^l \delta_{t+l}
+= (1 - \lambda) \sum_{k=1}^{T-t} \lambda^{k-1} \big(G_t^{(k)} - v(s_t)\big),
 $$ (eq:gae-definition)
 
-This is the **generalized advantage estimator** $A_t^{\text{GAE}(\gamma,\lambda)}$.
+where $G_t^{(k)} = \sum_{l=0}^{k-1} \gamma^l r_{t+l} + \gamma^k v(s_{t+k})$ is
+the $k$-step bootstrapped return. When $v = v^{\pi}$, $\mathbb{E}[\delta_{t+l}
+\mid s_t, a_t] = 0$ for $l \ge 1$, so $A_t^{\lambda}$ is unbiased for every
+$\lambda \in [0, 1]$. With an approximate $v(\cdot; \boldsymbol{\theta})$,
+$\lambda$ controls the bias-variance trade-off between two familiar extremes:
 
-Two special cases illustrate the extremes. When $\lambda = 1$, we recover the Monte Carlo advantage:
+- **$\lambda = 1$:** $A_t^{1} = G_t - v(s_t)$ (Monte Carlo baseline; unbiased, high variance).
+- **$\lambda = 0$:** $A_t^{0} = \delta_t = r_t + \gamma v(s_{t+1}) - v(s_t)$, giving **one-step Actor-Critic** with online updates $\boldsymbol{\theta} \leftarrow \boldsymbol{\theta} + \alpha_\theta \delta_t \nabla_{\boldsymbol{\theta}} v(s_t; \boldsymbol{\theta})$ and $\boldsymbol{w} \leftarrow \boldsymbol{w} + \alpha_w \delta_t \nabla_{\boldsymbol{w}} \log \pi_{\boldsymbol{w}}(a_t \mid s_t)$.
 
-$$
-A_t^{\lambda=1} = \sum_{l=0}^{T-t} \gamma^l \delta_{t+l} = G_t - v(s_t)
-$$
+Pairing $A_t^{\lambda}$ with the **$\lambda$-return** target
+$G_t^{\lambda} = A_t^{\lambda} + v(s_t)$ for value regression gives batched
+actor-critic with GAE.
 
-When $\lambda = 0$, we keep only the immediate residual:
-
-$$
-A_t^{\lambda=0} = \delta_t = r_t + \gamma v(s_{t+1}) - v(s_t)
-$$
-
-Intermediate values $0 < \lambda < 1$ interpolate between these extremes. The influence of $\delta_{t+l}$ decays geometrically as $(\gamma\lambda)^l$. The parameter $\lambda$ acts as a shrinkage parameter: small $\lambda$ shrinks the estimator toward the one-step residual; large $\lambda$ allows the estimator to behave more like the Monte Carlo advantage.
-
-If $v = v^{\pi}$ is the true value function, then $\mathbb{E}[\delta_t | s_t, a_t] = A^{\pi}(s_t, a_t)$ and $\mathbb{E}[\delta_{t+l} | s_t, a_t] = 0$ for $l \geq 1$. In this case:
-
-$$
-\mathbb{E}[A_t^{\lambda} | s_t, a_t] = \sum_{l=0}^{T-t} (\gamma\lambda)^l \mathbb{E}[\delta_{t+l} | s_t, a_t] = A^{\pi}(s_t, a_t)
-$$
-
-for all $\lambda \in [0,1]$. When the value function is exact, GAE is unbiased regardless of $\lambda$; changing $\lambda$ only affects variance.
-
-In practice, we approximate $v^{\pi}$ with a function approximator, and the residuals $\delta_{t+l}$ inherit approximation error. Distant residuals involve multiple applications of the approximate value function and are more contaminated by modeling error. Downweighting them (choosing $\lambda < 1$) introduces bias but can reduce variance and limit the impact of those errors.
-
-#### Mixture of Multi-Step Estimators
-
-Another perspective on GAE comes from multi-step returns. Define the $k$-step return from time $t$:
-
-$$
-G_t^{(k)} = \sum_{l=0}^{k-1} \gamma^l r_{t+l} + \gamma^k v(s_{t+k})
-$$
-
-and the corresponding $k$-step advantage estimator $A_t^{(k)} = G_t^{(k)} - v(s_t)$. Each $A_t^{(k)}$ uses $k$ rewards before bootstrapping; larger $k$ means more variance but less bootstrapping error.
-
-The GAE estimator can be written as a geometric mixture:
-
-$$
-A_t^{\lambda} = (1-\lambda) \sum_{k=1}^{T-t} \lambda^{k-1} A_t^{(k)}
-$$
-
-GAE is a weighted average of the $k$-step advantage estimators, with shorter horizons weighted more heavily when $\lambda$ is small.
-
-#### Using GAE in the Policy Gradient
-
-Once we choose $\lambda$, we plug $A_t^{\lambda}$ in place of $G_t - v(s_t)$ in the policy gradient estimator:
-
-$$
-\nabla_{\boldsymbol{w}}J(\boldsymbol{w}) \approx \frac{1}{N}\sum_{i=1}^N \sum_{t=0}^T \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t^{(i)}|s_t^{(i)}) A_t^{\lambda,(i)}
-$$
-
-We still use a control variate to reduce variance (the baseline $v$), but now we construct the advantage target by smoothing the sequence of residuals $\{\delta_t\}$ with a geometrically decaying kernel.
-
-For the value function, it is convenient to define the **$\lambda$-return**:
-
-$$
-G_t^{\lambda} = A_t^{\lambda} + v(s_t)
-$$
-
-When $\lambda = 1$, $G_t^{\lambda}$ reduces to the Monte Carlo return; when $\lambda = 0$, it becomes the one-step bootstrapped target $r_t + \gamma v(s_{t+1})$.
-
-```{prf:algorithm} Policy Gradient with GAE and Mini-batches
+```{prf:algorithm} Batched Actor-Critic with GAE
 :label: policy-grad-gae-batch
 
-**Input:** Policy parameterization $\pi_{\boldsymbol{w}}(a|s)$, value function $v(s;\boldsymbol{\theta})$  
-**Output:** Updated policy parameters $\boldsymbol{w}$  
-**Hyperparameters:** Learning rates $\alpha_w$, $\alpha_\theta$, number of iterations $N$, episode length $T$, batch size $B$, mini-batch size $M$, discount $\gamma$, GAE parameter $\lambda$
+**Input:** Policy $\pi_{\boldsymbol{w}}$, critic $v(\cdot; \boldsymbol{\theta})$, learning rates $\alpha_w, \alpha_\theta$, iterations $N$, batch size $B$, mini-batch size $M$, epochs $K, J$, parameters $\gamma, \lambda$
 
-1. Initialize parameters $\boldsymbol{w}$, $\boldsymbol{\theta}$
-2. For iteration = 1, ..., $N$:
-    1. Initialize empty buffer $\mathcal{D}$
-    2. For $b = 1, ..., B$:
-        1. Collect trajectory $\tau_b = (s_0, a_0, r_0, ..., s_T, a_T, r_T)$ using policy $\pi_{\boldsymbol{w}}(a|s)$
-        2. Compute value predictions $v_t = v(s_t;\boldsymbol{\theta})$ for $t = 0, \ldots, T$ and set $v_{T+1} = 0$
-        3. Compute residuals: $\delta_t = r_t + \gamma v_{t+1} - v_t$ for $t = 0, \ldots, T$
-        4. Compute GAE advantages backwards:
-            1. Set $A_T = \delta_T$
-            2. For $t = T-1, ..., 0$: $A_t = \delta_t + (\gamma\lambda) A_{t+1}$
-        5. Compute $\lambda$-returns: $G_t^{\lambda} = A_t + v_t$ for $t = 0, \ldots, T$
-        6. Store tuples $(s_t, a_t, A_t, G_t^{\lambda})_{t=0}^T$ in $\mathcal{D}$
-    3. For value_epoch = 1, ..., $K$:
-        1. Sample mini-batch $\mathcal{B}_v$ of size $M$ from $\mathcal{D}$
-        2. Compute value loss: $L_v = \frac{1}{M}\sum_{(s,\cdot,\cdot,G^{\lambda}) \in \mathcal{B}_v} (v(s;\boldsymbol{\theta}) - G^{\lambda})^2$
-        3. Update value function: $\boldsymbol{\theta} \leftarrow \boldsymbol{\theta} - \alpha_\theta \nabla_{\boldsymbol{\theta}}L_v$
-    4. Normalize advantages: $A \leftarrow \frac{A - \mu_A}{\sigma_A}$
-    5. For policy_epoch = 1, ..., $J$:
-        1. Sample mini-batch $\mathcal{B}_\pi$ of size $M$ from $\mathcal{D}$
-        2. Compute policy loss: $L_\pi = -\frac{1}{M}\sum_{(s,a,A,\cdot) \in \mathcal{B}_\pi} \log \pi_{\boldsymbol{w}}(a|s) A$
-        3. Update policy: $\boldsymbol{w} \leftarrow \boldsymbol{w} - \alpha_w \nabla_{\boldsymbol{w}}L_\pi$
-3. Return $\boldsymbol{w}$
+**Output:** Updated policy parameters $\boldsymbol{w}$
+
+1. Initialize $\boldsymbol{w}, \boldsymbol{\theta}$
+2. **for** iteration $= 1, \ldots, N$ **do**
+    1. Collect $B$ trajectories with $\pi_{\boldsymbol{w}}$; compute $\delta_t = r_t + \gamma v(s_{t+1}; \boldsymbol{\theta}) - v(s_t; \boldsymbol{\theta})$ (with $v_{T+1} = 0$)
+    2. Compute GAE backwards: $A_T = \delta_T$, and $A_t = \delta_t + (\gamma \lambda) A_{t+1}$ for $t = T - 1, \ldots, 0$
+    3. Set targets $G_t^{\lambda} = A_t + v(s_t; \boldsymbol{\theta})$ and store $(s_t, a_t, A_t, G_t^{\lambda})$ in $\mathcal{D}$
+    4. Fit critic for $K$ epochs of mini-batch GD on $L_v = \frac{1}{M}\sum (v(s; \boldsymbol{\theta}) - G^{\lambda})^2$
+    5. Normalize advantages $A \leftarrow (A - \mu_A) / \sigma_A$
+    6. Update policy for $J$ epochs of mini-batch GD on $L_\pi = -\frac{1}{M}\sum \log \pi_{\boldsymbol{w}}(a \mid s)\, A$
+3. **return** $\boldsymbol{w}$
 ```
 
-When $\lambda = 1$, this reduces (up to advantage normalization) to the Monte Carlo baseline algorithm earlier in the chapter. When $\lambda = 0$, advantages become the one-step residuals $\delta_t$, and the $\lambda$-returns reduce to standard one-step bootstrapped targets.
+## Likelihood Ratio Methods and PPO
 
-#### Actor-Critic as the $\lambda = 0$ Limit
+Score-function updates discard trajectories after one gradient step (setting
+$J > 1$ in {prf:ref}`policy-grad-gae-batch` without correcting for the policy
+shift violates the on-policy assumption). Using the general likelihood-ratio
+estimator ({eq}`eq:likelihood-ratio-general` in
+[Gradient Estimation](gradient-estimation.md)) with proposal $\pi_q$, the
+transition probabilities cancel in the trajectory ratio
+$\rho(\tau) = \prod_{t=0}^T \rho_t$, where $\rho_t = \pi_{\boldsymbol{w}}(a_t \mid s_t) / \pi_q(a_t \mid s_t)$.
 
-The case $\lambda = 0$ is particularly simple. The advantage becomes:
-
-$$
-A_t^{\lambda=0} = \delta_t = r_t + \gamma v(s_{t+1}) - v(s_t)
-$$
-
-and the policy update reduces to:
-
-$$
-\boldsymbol{w} \leftarrow \boldsymbol{w} + \alpha_w \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t) \delta_t
-$$
-
-while the value update becomes a standard one-step regression toward $r_t + \gamma v(s_{t+1})$. This gives the online actor-critic algorithm:
-
-```{prf:algorithm} Actor-Critic with One-Step Residuals
-:label: actor-critic-td0
-
-**Input:** Policy parameterization $\pi_{\boldsymbol{w}}(a|s)$, value function $v(s;\boldsymbol{\theta})$  
-**Output:** Updated policy parameters $\boldsymbol{w}$  
-**Hyperparameters:** Learning rates $\alpha_w$, $\alpha_\theta$, number of episodes $N$, episode length $T$, discount $\gamma$
-
-1. Initialize parameters $\boldsymbol{w}$, $\boldsymbol{\theta}$
-2. For episode = 1, ..., $N$ do:
-   1. Initialize state $s_0$
-   2. For $t = 0, ..., T$ do:
-      1. Sample action: $a_t \sim \pi_{\boldsymbol{w}}(\cdot|s_t)$
-      2. Execute $a_t$, observe $r_t$, $s_{t+1}$
-      3. Compute residual: $\delta_t = r_t + \gamma v(s_{t+1};\boldsymbol{\theta}) - v(s_t;\boldsymbol{\theta})$
-      4. Update value function: $\boldsymbol{\theta} \leftarrow \boldsymbol{\theta} + \alpha_\theta \delta_t \nabla_{\boldsymbol{\theta}}v(s_t;\boldsymbol{\theta})$
-      5. Update policy: $\boldsymbol{w} \leftarrow \boldsymbol{w} + \alpha_w \nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t) \delta_t$
-3. Return $\boldsymbol{w}$
-```
-
-This algorithm was derived by Sutton in his 1984 thesis as an "adaptive heuristic" for temporal credit assignment. In the language of this chapter, it is the $\lambda = 0$ member of the GAE family: it uses the most local residual $\delta_t$ as both the target for the value function and the advantage estimate for the policy gradient.
-
-## Likelihood Ratio Methods in Reinforcement Learning
-
-How do importance ratios and constrained or clipped surrogates reuse
-trajectories collected under an earlier policy?
-
-The score function estimator from the previous section is a special case of the likelihood ratio method where the proposal distribution equals the target distribution. We now consider the general case where they differ.
-
-Recall the likelihood ratio gradient estimator from the beginning of this chapter. For an objective $J(\theta) = \mathbb{E}_{x \sim p(x;\theta)}[f(x)]$ and any proposal distribution $q(x)$:
+Because the cumulative product $\prod_{k=0}^t \rho_k$ has severe variance over
+long horizons, TRPO and PPO drop the state-visitation mismatch and keep only
+the per-step ratio $\rho_t$, approximating the policy gradient by
 
 $$
-\nabla_\theta J(\theta) = \mathbb{E}_{x \sim q(x)}\left[f(x) \rho(x; q, \theta) \nabla_\theta \log p(x;\theta)\right]
-$$
-
-where $\rho(x; q, \theta) = \frac{p(x;\theta)}{q(x)}$ is the likelihood ratio. The partial derivative $\frac{\partial \rho}{\partial \theta} = \rho \nabla_\theta \log p$ holds because $x$ is treated as fixed, having been sampled from $q$, which does not depend on $\theta$.
-
-In reinforcement learning, let $x = \tau$ be a trajectory, $f(\tau) = G(\tau)$ the return, $p(\tau;\boldsymbol{w})$ the trajectory distribution under policy $\pi_{\boldsymbol{w}}$, and $q(\tau)$ the trajectory distribution under some other policy $\pi_q$. The gradient becomes:
-
-$$
-\nabla_{\boldsymbol{w}} J(\boldsymbol{w}) = \mathbb{E}_{\tau \sim \pi_q}\left[G(\tau) \rho(\tau) \sum_{t=0}^T \nabla_{\boldsymbol{w}} \log \pi_{\boldsymbol{w}}(a_t|s_t)\right]
-$$
-
-where the trajectory likelihood ratio simplifies because transition probabilities cancel:
-
-$$
-\rho(\tau) = \frac{p(\tau;\boldsymbol{w})}{q(\tau)} = \prod_{t=0}^T \frac{\pi_{\boldsymbol{w}}(a_t|s_t)}{\pi_q(a_t|s_t)} = \prod_{t=0}^T \rho_t
-$$
-
-This product of $T+1$ ratios can become extremely large or small as $T$ grows, leading to high variance. The temporal structure provides some relief: since $\mathbb{E}_{a \sim \pi_q}[\rho] = 1$, future ratios $\rho_{k}$ for $k > t$ that do not affect the reward $r_t$ can be marginalized out. However, past ratios $\rho_{0:t-1}$ are still needed to correctly weight the probability of reaching state $s_t$.
-
-In practice, algorithms like PPO and TRPO make an additional approximation: they use only the per-step ratio $\rho_t$ rather than the cumulative product $\rho_{0:t}$. This ignores the mismatch between the state distributions induced by the two policies. Combined with a baseline $b(s_t)$, the approximate estimator is:
-
-$$
-\nabla_{\boldsymbol{w}} J(\boldsymbol{w}) \approx \mathbb{E}_{\tau \sim \pi_q}\left[\sum_{t=0}^T \rho_t \nabla_{\boldsymbol{w}} \log \pi_{\boldsymbol{w}}(a_t|s_t) (G_t - b(s_t))\right]
+\nabla_{\boldsymbol{w}} J(\boldsymbol{w})
+\approx \mathbb{E}_{\tau \sim \pi_q}\left[\sum_{t=0}^T \rho_t \nabla_{\boldsymbol{w}}\log\pi_{\boldsymbol{w}}(a_t \mid s_t)\, A_t\right],
 $$ (eq:lr-estimator)
 
-This approximation corresponds to maximizing the **importance-weighted surrogate objective**:
+which is the exact gradient of the **importance-weighted surrogate**
 
 $$
 L^{\text{IS}}(\boldsymbol{w}) = \mathbb{E}_{\tau \sim \pi_q}\left[\sum_{t=0}^T \rho_t A_t\right]
+= (T + 1)\,\mathbb{E}_{(s, a) \sim \xi_{\pi_q}}\big[\rho(s, a)\, A(s, a)\big],
 $$ (eq:importance-weighted-surrogate)
 
-where $A_t = G_t - b(s_t)$. Taking the gradient with respect to $\boldsymbol{w}$, only $\rho_t$ depends on $\boldsymbol{w}$ (since trajectories are sampled from $\pi_q$):
+since $\nabla_{\boldsymbol{w}} \rho_t = \rho_t \nabla_{\boldsymbol{w}}\log\pi_{\boldsymbol{w}}(a_t \mid s_t)$,
+and where
 
 $$
-\nabla_{\boldsymbol{w}} L^{\text{IS}}(\boldsymbol{w}) = \mathbb{E}_{\tau \sim \pi_q}\left[\sum_{t=0}^T A_t \nabla_{\boldsymbol{w}} \rho_t\right]
-$$
-
-The gradient of the ratio is:
-
-$$
-\nabla_{\boldsymbol{w}} \rho_t = \nabla_{\boldsymbol{w}} \frac{\pi_{\boldsymbol{w}}(a_t|s_t)}{\pi_q(a_t|s_t)} = \frac{\nabla_{\boldsymbol{w}} \pi_{\boldsymbol{w}}(a_t|s_t)}{\pi_q(a_t|s_t)} = \rho_t \nabla_{\boldsymbol{w}} \log \pi_{\boldsymbol{w}}(a_t|s_t)
-$$
-
-Substituting back:
-
-$$
-\nabla_{\boldsymbol{w}} L^{\text{IS}}(\boldsymbol{w}) = \mathbb{E}_{\tau \sim \pi_q}\left[\sum_{t=0}^T \rho_t \nabla_{\boldsymbol{w}} \log \pi_{\boldsymbol{w}}(a_t|s_t) A_t\right]
-$$
-
-This matches equation {eq}`eq:lr-estimator`. When $\pi_q = \pi_{\boldsymbol{w}}$, the ratios $\rho_t = 1$ and we recover the score function estimator. The approximation error grows as the policies diverge, which motivates the trust region and clipping mechanisms discussed below.
-
-### Variance and the Dominance Condition
-
-The ratio $\rho_t = \pi_{\boldsymbol{w}}(a_t|s_t)/\pi_q(a_t|s_t)$ is well-behaved only when the two policies are similar. If $\pi_{\boldsymbol{w}}$ assigns high probability to an action where $\pi_q$ assigns low probability, the ratio explodes. For example, if $\pi_q(a|s) = 0.01$ and $\pi_{\boldsymbol{w}}(a|s) = 0.5$, then $\rho = 50$, amplifying any noise in the advantage estimate.
-
-Importance sampling also requires the **dominance condition**: the support of $\pi_{\boldsymbol{w}}$ must be contained in the support of $\pi_q$. If $\pi_{\boldsymbol{w}}(a|s) > 0$ but $\pi_q(a|s) = 0$, the ratio is undefined. Stochastic policies typically have full support, but the ratio can still become arbitrarily large as $\pi_q(a|s) \to 0$.
-
-A common use case is to set $\pi_q = \pi_{\boldsymbol{w}_{\text{old}}}$, a previous version of the policy. This allows reusing data across multiple gradient steps: collect trajectories once, then update $\boldsymbol{w}$ several times. But each update moves $\boldsymbol{w}$ further from $\boldsymbol{w}_{\text{old}}$, making the ratios more extreme. Eventually, the gradient signal is dominated by a few samples with large weights.
-
-### Proximal Policy Optimization
-
-The variance issues suggest a natural solution: keep the ratio $\rho_t$ close to 1 by ensuring the new policy stays close to the behavior policy. This keeps the importance-weighted surrogate $L^{\text{IS}}(\boldsymbol{w})$ from {eq}`eq:importance-weighted-surrogate` well-behaved.
-
-Trust Region Policy Optimization (TRPO) formalizes this by adding a constraint on the KL divergence between the old and new policies:
-
-$$
-\max_{\boldsymbol{w}} L^{\text{IS}}(\boldsymbol{w}) \quad \text{subject to} \quad \mathbb{E}_s\left[D_{\text{KL}}(\pi_{\boldsymbol{w}_{\text{old}}}(\cdot|s) \| \pi_{\boldsymbol{w}}(\cdot|s))\right] \leq \delta
-$$
-
-The KL constraint ensures that the two distributions remain similar, which bounds how extreme the importance weights can become. This is a constrained optimization problem, and one could in principle apply standard methods such as projected gradient descent or augmented Lagrangian approaches (as discussed in the [trajectory optimization chapter](discrete-time-optimal-control.md)). TRPO takes a different approach: it uses a second-order Taylor approximation of the KL constraint around the current parameters and solves the resulting trust region subproblem using conjugate gradient methods. This involves computing the Fisher information matrix (the Hessian of the KL divergence), which adds computational overhead.
-
-Proximal Policy Optimization (PPO) achieves similar behavior through a simpler mechanism: rather than constraining the distributions to be similar, it directly clips the ratio $\rho_t$ to prevent it from moving too far from 1. This is a construction-level guarantee rather than an optimization-level constraint.
-
-#### From Trajectory Expectations to State-Action Averages
-
-Before defining the PPO objective, we need to clarify the relationship between the trajectory-level surrogate {eq}`eq:importance-weighted-surrogate` and the state-action level objective that PPO actually optimizes. The importance-weighted surrogate is defined as an expectation over trajectories:
-
-$$
-L^{\text{IS}}(\boldsymbol{w}) = \mathbb{E}_{\tau \sim \pi_q}\left[\sum_{t=0}^T \rho_t A_t\right]
-$$
-
-We can rewrite this as an expectation over state-action pairs by introducing a sampling distribution. For a finite horizon $T$, define the **averaged time-marginal distribution**:
-
-$$
-\xi_{\pi_q}(s, a) = \frac{1}{T+1} \sum_{t=0}^{T} d_t^{\pi_q}(s) \pi_q(a|s)
+\xi_{\pi_q}(s, a) = \frac{1}{T + 1}\sum_{t=0}^T d_t^{\pi_q}(s)\,\pi_q(a \mid s)
 $$ (eq:time-marginal)
 
-where $d_t^{\pi_q}(s)$ is the probability of being in state $s$ at time $t$ when following policy $\pi_q$ from the initial distribution. This is the uniform mixture over the time-indexed state-action distributions: we pick a timestep $t$ uniformly at random from $\{0, 1, \ldots, T\}$, then sample $(s, a)$ from the joint distribution at that timestep.
+is the averaged time-marginal distribution over rollout steps.
 
-With this definition, the trajectory expectation becomes:
-
-$$
-\mathbb{E}_{\tau \sim \pi_q}\left[\sum_{t=0}^T \rho_t A_t\right] = (T+1) \cdot \mathbb{E}_{(s,a) \sim \xi_{\pi_q}}\left[\rho(s, a) A(s, a)\right]
-$$
-
-The factor $(T+1)$ is just a constant that does not affect the optimization. This reformulation shows that the importance-weighted surrogate is equivalent to an expectation over state-action pairs drawn from the averaged time-marginal distribution. This is not a stationary distribution or a discounted visitation distribution, but the empirical mixture induced by the finite-horizon rollout procedure.
-
-#### The Clipped Surrogate Objective
-
-PPO replaces the linear importance-weighted term $\rho A$ with a clipped version. For a state-action pair $(s, a)$ with advantage $A$ and importance ratio $\rho(\boldsymbol{w}) = \pi_{\boldsymbol{w}}(a|s) / \pi_{\boldsymbol{w}_{\text{old}}}(a|s)$, define the **per-sample clipped objective**:
+The approximation {eq}`eq:lr-estimator` is accurate only when $\pi_{\boldsymbol{w}}$
+stays close to $\pi_{\boldsymbol{w}_{\text{old}}} = \pi_q$; otherwise $\rho_t$
+can explode (and importance sampling also requires the dominance condition
+$\operatorname{supp}(\pi_{\boldsymbol{w}}) \subseteq \operatorname{supp}(\pi_q)$).
+**Trust Region Policy Optimization (TRPO)** enforces closeness explicitly:
 
 $$
-\ell^{\text{CLIP}}(\boldsymbol{w}; s, a, A) = \min\left(\rho(\boldsymbol{w}) A, \, \text{clip}(\rho(\boldsymbol{w}), 1-\epsilon, 1+\epsilon) A\right)
+\max_{\boldsymbol{w}} L^{\text{IS}}(\boldsymbol{w})
+\quad \text{subject to} \quad
+\mathbb{E}_s\big[D_{\text{KL}}(\pi_{\boldsymbol{w}_{\text{old}}}(\cdot \mid s) \,\|\, \pi_{\boldsymbol{w}}(\cdot \mid s))\big] \le \delta,
+$$
+
+solved via a second-order Fisher-matrix approximation and conjugate gradients.
+
+**Proximal Policy Optimization (PPO)** avoids second-order constraints by
+clipping the ratio directly in the per-sample objective:
+
+$$
+\ell^{\text{CLIP}}(\boldsymbol{w}; s, a, A)
+= \min\!\Big(\rho(\boldsymbol{w}) A, \; \operatorname{clip}\big(\rho(\boldsymbol{w}), 1 - \epsilon, 1 + \epsilon\big) A\Big),
 $$ (eq:ppo-per-sample)
 
-where $\epsilon$ is a hyperparameter (typically 0.1 or 0.2) and $\text{clip}(x, a, b) = \max(a, \min(x, b))$ restricts $x$ to the interval $[a, b]$.
-
-The **population-level PPO objective** is then:
+with $\epsilon \in [0.1, 0.2]$. The population objective and its empirical
+mini-batch plug-in estimator are
 
 $$
-L^{\text{CLIP}}(\boldsymbol{w}) = \mathbb{E}_{(s,a,A) \sim \xi_{\pi_{\boldsymbol{w}_{\text{old}}}}}\left[\ell^{\text{CLIP}}(\boldsymbol{w}; s, a, A)\right]
+L^{\text{CLIP}}(\boldsymbol{w}) = \mathbb{E}_{(s, a, A) \sim \xi_{\pi_{\boldsymbol{w}_{\text{old}}}}}\big[\ell^{\text{CLIP}}(\boldsymbol{w}; s, a, A)\big],
 $$ (eq:ppo-clip-population)
 
-where the expectation is taken over the averaged time-marginal distribution {eq}`eq:time-marginal` induced by $\pi_{\boldsymbol{w}_{\text{old}}}$.
-
-In practice, we never compute this expectation exactly. Instead, we collect a batch of transitions $\mathcal{D} = \{(s_t^{(i)}, a_t^{(i)}, A_t^{(i)})\}$ by running $\pi_{\boldsymbol{w}_{\text{old}}}$ and approximate the expectation with an empirical average:
-
 $$
-\hat{L}^{\text{CLIP}}(\boldsymbol{w}; \mathcal{D}) = \frac{1}{|\mathcal{D}|} \sum_{(s,a,A) \in \mathcal{D}} \ell^{\text{CLIP}}(\boldsymbol{w}; s, a, A)
+\hat{L}^{\text{CLIP}}(\boldsymbol{w}; \mathcal{D}) = \frac{1}{|\mathcal{D}|} \sum_{(s, a, A) \in \mathcal{D}} \ell^{\text{CLIP}}(\boldsymbol{w}; s, a, A).
 $$ (eq:ppo-clip)
 
-This is the same plug-in approximation used in [fitted Q-iteration](monte-carlo-bellman-estimation.md#sec-fqi-batch): replace the unknown population distribution with the empirical distribution $\hat{P}_{\mathcal{D}}$ induced by the collected batch, then compute the sample average. The empirical surrogate $\hat{L}^{\text{CLIP}}$ is simply an expectation under $\hat{P}_{\mathcal{D}}$. No assumptions about stationarity or discounted visitation are needed. We just average over the transitions we collected.
-
-#### Intuition for the Clipping Mechanism
-
-The $\min$ operator in {eq}`eq:ppo-per-sample` selects the more pessimistic estimate. Consider the two cases:
-
-- **Positive advantage** ($A > 0$): The action is better than average, so we want to increase $\pi_{\boldsymbol{w}}(a|s)$. The unclipped term $\rho A$ increases with $\rho$. The clipped term stops increasing once $\rho > 1 + \epsilon$. Taking the minimum means we get the benefit of increasing $\rho$ only up to $1 + \epsilon$.
-
-- **Negative advantage** ($A < 0$): The action is worse than average, so we want to decrease $\pi_{\boldsymbol{w}}(a|s)$. The unclipped term $\rho A$ becomes less negative (improves) as $\rho$ decreases. The clipped term stops improving once $\rho < 1 - \epsilon$. Taking the minimum means we get the benefit of decreasing $\rho$ only down to $1 - \epsilon$.
-
-In both cases, the clipping removes the incentive to move the probability ratio beyond the interval $[1-\epsilon, 1+\epsilon]$. This keeps the new policy close to the old policy without explicitly computing or constraining the KL divergence.
+The $\min$ operator creates a pessimistic lower bound: when $A > 0$, increasing
+$\rho$ beyond $1 + \epsilon$ flattens the objective (zero gradient); when
+$A < 0$, decreasing $\rho$ below $1 - \epsilon$ likewise flattens it. Moving in
+the wrong direction remains unclipped so gradient ascent still corrects bad
+updates.
 
 ```{prf:algorithm} Proximal Policy Optimization (PPO-Clip)
 :label: ppo
 
-**Input:** Policy $\pi_{\boldsymbol{w}}(a|s)$, value function $v(s;\boldsymbol{\theta})$  
-**Output:** Updated parameters $\boldsymbol{w}$  
-**Hyperparameters:** Clip parameter $\epsilon$, learning rates $\alpha_w$, $\alpha_\theta$, number of iterations $N$, batch size $B$, mini-batch size $M$, epochs per iteration $K$, GAE parameters $\gamma$, $\lambda$
+**Input:** Policy $\pi_{\boldsymbol{w}}$, critic $v(\cdot; \boldsymbol{\theta})$, clip $\epsilon$, learning rates $\alpha_w, \alpha_\theta$, iterations $N$, batch size $B$, mini-batch size $M$, epochs $K$, parameters $\gamma, \lambda$
 
-1. Initialize parameters $\boldsymbol{w}$, $\boldsymbol{\theta}$
-2. For iteration = 1, ..., $N$:
-    1. Collect batch $\mathcal{D}$ of $B$ trajectories using policy $\pi_{\boldsymbol{w}}$
-    2. Compute GAE advantages $A_t$ and $\lambda$-returns $G_t^{\lambda}$ for all timesteps
-    3. Store old log-probabilities: $\log \pi_{\text{old}}(a_t|s_t) = \log \pi_{\boldsymbol{w}}(a_t|s_t)$ for all $(s_t, a_t)$
-    4. Normalize advantages: $A \leftarrow \frac{A - \mu_A}{\sigma_A}$
-    5. For epoch = 1, ..., $K$:
-        1. Shuffle $\mathcal{D}$ and partition into mini-batches of size $M$
-        2. For each mini-batch $\mathcal{B}$:
-            1. Compute ratios: $\rho = \exp(\log \pi_{\boldsymbol{w}}(a|s) - \log \pi_{\text{old}}(a|s))$ for all $(s, a) \in \mathcal{B}$
-            2. Compute per-sample objectives: $\ell^{\text{CLIP}} = \min(\rho A, \text{clip}(\rho, 1-\epsilon, 1+\epsilon) A)$
-            3. Compute empirical surrogate: $\hat{L}^{\text{CLIP}} = \frac{1}{|\mathcal{B}|}\sum_{(s,a,A) \in \mathcal{B}} \ell^{\text{CLIP}}$
-            4. Compute value loss: $L_v = \frac{1}{|\mathcal{B}|}\sum_{(s,G^{\lambda}) \in \mathcal{B}} (v(s;\boldsymbol{\theta}) - G^{\lambda})^2$
-            5. Update policy: $\boldsymbol{w} \leftarrow \boldsymbol{w} + \alpha_w \nabla_{\boldsymbol{w}} \hat{L}^{\text{CLIP}}$
-            6. Update value function: $\boldsymbol{\theta} \leftarrow \boldsymbol{\theta} - \alpha_\theta \nabla_{\boldsymbol{\theta}} L_v$
-3. Return $\boldsymbol{w}$
+**Output:** Updated parameters $\boldsymbol{w}$
+
+1. Initialize $\boldsymbol{w}, \boldsymbol{\theta}$
+2. **for** iteration $= 1, \ldots, N$ **do**
+    1. Collect $B$ trajectories with $\pi_{\boldsymbol{w}}$; compute GAE advantages $A_t$, targets $G_t^{\lambda}$, and store $\log \pi_{\text{old}}(a_t \mid s_t)$
+    2. Normalize advantages $A \leftarrow (A - \mu_A) / \sigma_A$
+    3. **for** epoch $= 1, \ldots, K$ **do**
+        1. **for** each mini-batch $\mathcal{B} \subset \mathcal{D}$ of size $M$ **do**
+            1. Compute $\rho = \exp(\log \pi_{\boldsymbol{w}}(a \mid s) - \log \pi_{\text{old}}(a \mid s))$ and $\hat{L}^{\text{CLIP}}$ via {eq}`eq:ppo-clip`
+            2. Update policy $\boldsymbol{w} \leftarrow \boldsymbol{w} + \alpha_w \nabla_{\boldsymbol{w}} \hat{L}^{\text{CLIP}}$ and critic $\boldsymbol{\theta} \leftarrow \boldsymbol{\theta} - \alpha_\theta \nabla_{\boldsymbol{\theta}} \frac{1}{|\mathcal{B}|}\sum (v(s; \boldsymbol{\theta}) - G^{\lambda})^2$
+3. **return** $\boldsymbol{w}$
 ```
 
-The algorithm collects a batch of trajectories, then performs $K$ epochs of mini-batch updates on the same data. The empirical surrogate $\hat{L}^{\text{CLIP}}$ approximates the population objective {eq}`eq:ppo-clip-population` using samples from the averaged time-marginal distribution. The ratio $\rho$ is computed in log-space for numerical stability. Clipping removes the local incentive to move a sampled probability ratio beyond the chosen interval. It does not guarantee that the sampled updates will find a successful policy, and it says nothing about physical constraints absent from the reward or environment.
+Clipping bounds local policy steps, but it neither guarantees finding a
+successful controller nor enforces physical constraints absent from the reward.
 
-### Experiment: PPO on the SwingRL Plant
+## Experiment: PPO on the SwingRL Plant
 
 The SwingRL model from the [modeling chapter](modeling-controlled-systems.md#internal-actuation-in-swingrl)
 provides a matched comparison between supplied structure and sampled policy
@@ -781,125 +388,61 @@ movie.
 
 ## The Policy Gradient Theorem
 
-How can the trajectory-level score estimator be rewritten as an expectation
-over discounted state visitation and action values?
-
-The algorithms developed so far (REINFORCE, actor-critic, GAE, and PPO) all estimate policy gradients from sampled trajectories. We now establish the theoretical foundation for these estimators by deriving the policy gradient theorem in the discounted infinite-horizon setting.
-
-{cite:t}`sutton1999policy` provided the original derivation. Here we present an alternative approach using the Implicit Function Theorem, which frames policy optimization as a bilevel problem:
-
-$$
-\max_{\mathbf{w}} \alpha^\top \mathbf{v}_\gamma^{\pi_{\boldsymbol{w}}}
-$$
-
-subject to:
+We now connect these trajectory estimators to the discounted infinite-horizon
+Bellman equation {cite}`sutton1999policy`. Using the Implicit Function Theorem
+(the same tool used to differentiate fixed points in
+[Entropy-Regularized DP](regularized-dp.md)), write discounted policy
+optimization as a bilevel problem:
 
 $$
-(\mathbf{I} - \gamma \mathbf{P}_{\pi_{\boldsymbol{w}}}) \mathbf{v}_\gamma^{\pi_{\boldsymbol{w}}} = \mathbf{r}_{\pi_{\boldsymbol{w}}}
+\max_{\boldsymbol{w}} \; \alpha^\top \mathbf{v}_\gamma^{\pi_{\boldsymbol{w}}}
+\qquad \text{subject to} \qquad
+F(\mathbf{v}, \boldsymbol{w}) \equiv (\mathbf{I} - \gamma \mathbf{P}_{\pi_{\boldsymbol{w}}})\mathbf{v} - \mathbf{r}_{\pi_{\boldsymbol{w}}} = \mathbf{0}.
 $$
 
-The Implicit Function Theorem states that if there is a solution to the problem $F(\mathbf{v}, \mathbf{w}) = 0$, then we can "reparameterize" our problem as $F(\mathbf{v}(\mathbf{w}), \mathbf{w})$ where $\mathbf{v}(\mathbf{w})$ is an implicit function of $\mathbf{w}$. If the Jacobian $\frac{\partial F}{\partial \mathbf{v}}$ is invertible, then:
+Because $\partial F / \partial \mathbf{v} = \mathbf{I} - \gamma \mathbf{P}_{\pi_{\boldsymbol{w}}}$
+is invertible for $\gamma < 1$, implicit differentiation
+$d\mathbf{v}/d\boldsymbol{w} = -(\partial F / \partial \mathbf{v})^{-1} (\partial F / \partial \boldsymbol{w})$
+gives
 
 $$
-\frac{d\mathbf{v}(\mathbf{w})}{d\mathbf{w}} = -\left(\frac{\partial F(\mathbf{v}(\mathbf{w}), \mathbf{w})}{\partial \mathbf{v}}\right)^{-1}\frac{\partial F(\mathbf{v}(\mathbf{w}), \mathbf{w})}{\partial \mathbf{w}}
+\frac{\partial \mathbf{v}_\gamma^{\pi_{\boldsymbol{w}}}}{\partial \boldsymbol{w}}
+= (\mathbf{I} - \gamma \mathbf{P}_{\pi_{\boldsymbol{w}}})^{-1}\left(\frac{\partial \mathbf{r}_{\pi_{\boldsymbol{w}}}}{\partial \boldsymbol{w}} + \gamma \frac{\partial \mathbf{P}_{\pi_{\boldsymbol{w}}}}{\partial \boldsymbol{w}}\mathbf{v}_\gamma^{\pi_{\boldsymbol{w}}}\right).
 $$
 
-Here we made it clear in our notation that the derivative must be evaluated at the root $(\mathbf{v}(\mathbf{w}), \mathbf{w})$ of $F$. For the remainder of this derivation, we will drop this dependence to make notation more compact. 
-
-Applying this to our case with $F(\mathbf{v}, \mathbf{w}) = (\mathbf{I} - \gamma \mathbf{P}_{\pi_{\boldsymbol{w}}})\mathbf{v} - \mathbf{r}_{\pi_{\boldsymbol{w}}}$:
-
-$$
-\frac{\partial \mathbf{v}_\gamma^{\pi_{\boldsymbol{w}}}}{\partial \mathbf{w}} = (\mathbf{I} - \gamma \mathbf{P}_{\pi_{\boldsymbol{w}}})^{-1}\left(\frac{\partial \mathbf{r}_{\pi_{\boldsymbol{w}}}}{\partial \mathbf{w}} + \gamma \frac{\partial \mathbf{P}_{\pi_{\boldsymbol{w}}}}{\partial \mathbf{w}}\mathbf{v}_\gamma^{\pi_{\boldsymbol{w}}}\right)
-$$
-
-Then:
+Multiplying on the left by $\alpha^\top$ and defining the **discounted state
+visitation measure** $\mathbf{x}_\alpha^\top \equiv \alpha^\top(\mathbf{I} - \gamma \mathbf{P}_{\pi_{\boldsymbol{w}}})^{-1}$
+yields
 
 $$
 \begin{align*}
-\nabla_{\mathbf{w}}J(\mathbf{w}) &= \alpha^\top \frac{\partial \mathbf{v}_\gamma^{\pi_{\boldsymbol{w}}}}{\partial \mathbf{w}} \\
-&= \mathbf{x}_\alpha^\top\left(\frac{\partial \mathbf{r}_{\pi_{\boldsymbol{w}}}}{\partial \mathbf{w}} + \gamma \frac{\partial \mathbf{P}_{\pi_{\boldsymbol{w}}}}{\partial \mathbf{w}}\mathbf{v}_\gamma^{\pi_{\boldsymbol{w}}}\right)
+\nabla_{\boldsymbol{w}} J(\boldsymbol{w})
+&= \mathbf{x}_\alpha^\top\left(\frac{\partial \mathbf{r}_{\pi_{\boldsymbol{w}}}}{\partial \boldsymbol{w}} + \gamma \frac{\partial \mathbf{P}_{\pi_{\boldsymbol{w}}}}{\partial \boldsymbol{w}}\mathbf{v}_\gamma^{\pi_{\boldsymbol{w}}}\right) \\
+&= \sum_s x_\alpha(s)\sum_a \nabla_{\boldsymbol{w}}\pi_{\boldsymbol{w}}(a \mid s)\underbrace{\left(r(s, a) + \gamma \sum_{s'} p(s' \mid s, a)\, v_\gamma^{\pi_{\boldsymbol{w}}}(s')\right)}_{q^{\pi_{\boldsymbol{w}}}(s, a)}.
 \end{align*}
 $$
 
-where we have defined the discounted state visitation distribution:
+This is the **Policy Gradient Theorem**.
+
+Since $\mathbf{x}_\alpha^\top \mathbf{1} = \alpha^\top(\mathbf{I} - \gamma \mathbf{P}_{\pi_{\boldsymbol{w}}})^{-1}\mathbf{1} = 1/(1 - \gamma)$,
+defining the probability distribution $\boldsymbol{\xi}_\alpha = (1 - \gamma)\mathbf{x}_\alpha$
+writes the gradient as an expectation:
 
 $$
-\mathbf{x}_\alpha^\top \equiv \alpha^\top(\mathbf{I} - \gamma \mathbf{P}_{\pi_{\boldsymbol{w}}})^{-1}.
+\nabla_{\boldsymbol{w}} J(\boldsymbol{w})
+= \frac{1}{1 - \gamma}\,\mathbb{E}_{s \sim \boldsymbol{\xi}_\alpha}\left[\sum_a \nabla_{\boldsymbol{w}}\pi_{\boldsymbol{w}}(a \mid s)\, q^{\pi_{\boldsymbol{w}}}(s, a)\right].
 $$
 
-Recall the vector notation for MDPs from the [infinite-horizon MDP chapter](infinite-horizon-mdps.md):
+Expanding the Neumann series $\boldsymbol{\xi}_\alpha^\top = (1 - \gamma)\alpha^\top\sum_{k=0}^\infty (\gamma \mathbf{P}_{\pi_{\boldsymbol{w}}})^k$
+and factoring out the $k = 0$ term gives the balance equation
 
 $$
-\begin{align*}
-\mathbf{r}_\pi(s) &\equiv \sum_{a \in \mathcal{A}_s} \pi(a \mid s) \, r(s, a), \\
-[\mathbf{P}_\pi]_{s,s'} &\equiv \sum_{a \in \mathcal{A}_s} \pi(a \mid s) \, p(s' \mid s, a).
-\end{align*}
+\boldsymbol{\xi}_\alpha^\top = (1 - \gamma)\alpha^\top + \gamma \boldsymbol{\xi}_\alpha^\top \mathbf{P}_{\pi_{\boldsymbol{w}}},
 $$
 
-Taking derivatives with respect to $\mathbf{w}$ gives: 
-
-$$
-\begin{align*}
-\left[\frac{\partial \mathbf{r}_{\pi_{\boldsymbol{w}}}}{\partial \mathbf{w}}\right]_s &= \sum_{a \in \mathcal{A}_s} \nabla_{\mathbf{w}}\pi_{\boldsymbol{w}}(a \mid s) \, r(s,a), \\
-\left[\frac{\partial \mathbf{P}_{\pi_{\boldsymbol{w}}}}{\partial \mathbf{w}}\mathbf{v}_\gamma^{\pi_{\boldsymbol{w}}}\right]_s &= \sum_{a \in \mathcal{A}_s} \nabla_{\mathbf{w}}\pi_{\boldsymbol{w}}(a \mid s)\sum_{s'} p(s' \mid s,a) \, v_\gamma^{\pi_{\boldsymbol{w}}}(s').
-\end{align*}
-$$
-
-Substituting back:
-
-$$
-\begin{align*}
-\nabla_{\mathbf{w}}J(\mathbf{w}) &= \sum_s x_\alpha(s)\left(\sum_a \nabla_{\mathbf{w}}\pi_{\boldsymbol{w}}(a \mid s) \, r(s,a) + \gamma\sum_a \nabla_{\mathbf{w}}\pi_{\boldsymbol{w}}(a \mid s)\sum_{s'} p(s' \mid s,a) \, v_\gamma^{\pi_{\boldsymbol{w}}}(s')\right) \\
-&= \sum_s x_\alpha(s)\sum_a \nabla_{\mathbf{w}}\pi_{\boldsymbol{w}}(a \mid s)\left(r(s,a) + \gamma \sum_{s'} p(s' \mid s,a) \, v_\gamma^{\pi_{\boldsymbol{w}}}(s')\right)
-\end{align*}
-$$
-
-This is the policy gradient theorem, where $x_\alpha(s)$ is the discounted state visitation distribution and the term in parentheses is the state-action value function $q^{\pi_{\boldsymbol{w}}}(s,a)$.
-
-
-### Normalized Discounted State Visitation Distribution
-
-The discounted state visitation $x_\alpha(s)$ is not normalized. Therefore the expression we obtained above is not an expectation. However, we can transform it into one by normalizing by $1 - \gamma$. Note that for any initial distribution $\alpha$:
-
-$$
-\sum_s x_\alpha(s) = \alpha^\top(\mathbf{I} - \gamma \mathbf{P}_{\pi_{\boldsymbol{w}}})^{-1}\mathbf{1} = \frac{\alpha^\top\mathbf{1}}{1-\gamma} = \frac{1}{1-\gamma}
-$$
-
-Therefore, defining the normalized state distribution $\xi_\alpha(s) = (1-\gamma)x_\alpha(s)$, we can write:
-
-$$
-\begin{align*}
-\nabla_{\mathbf{w}}J(\mathbf{w}) &= \frac{1}{1-\gamma}\sum_s \xi_\alpha(s)\sum_a \nabla_{\mathbf{w}}\pi_{\boldsymbol{w}}(a \mid s)\left(r(s,a) + \gamma \sum_{s'} p(s' \mid s,a) \, v_\gamma^{\pi_{\boldsymbol{w}}}(s')\right) \\
-&= \frac{1}{1-\gamma}\mathbb{E}_{s\sim\xi_\alpha}\left[\sum_a \nabla_{\mathbf{w}}\pi_{\boldsymbol{w}}(a \mid s) \, q^{\pi_{\boldsymbol{w}}}(s,a)\right]
-\end{align*}
-$$
-
-Now we have expressed the policy gradient theorem in terms of expectations under the normalized discounted state visitation distribution. But what does sampling from $\xi_\alpha$ mean? Recall that $\mathbf{x}_\alpha^\top = \alpha^\top(\mathbf{I} - \gamma \mathbf{P}_{\pi_{\boldsymbol{w}}})^{-1}$. Using the Neumann series expansion (valid when $\|\gamma \mathbf{P}_{\pi_{\boldsymbol{w}}}\| < 1$, which holds for $\gamma < 1$ since $\mathbf{P}_{\pi_{\boldsymbol{w}}}$ is a stochastic matrix) we have:
-
-$$
-\boldsymbol{\xi}_\alpha^\top = (1-\gamma)\alpha^\top\sum_{k=0}^{\infty} (\gamma \mathbf{P}_{\pi_{\boldsymbol{w}}})^k
-$$
-
-We can then factor out the first term from this summation to obtain:
-
-$$
-\begin{align*}
-\boldsymbol{\xi}_\alpha^\top &= (1-\gamma)\alpha^\top\sum_{k=0}^{\infty} (\gamma \mathbf{P}_{\pi_{\boldsymbol{w}}})^k \\
-&= (1-\gamma)\alpha^\top + (1-\gamma)\alpha^\top\sum_{k=1}^{\infty} (\gamma \mathbf{P}_{\pi_{\boldsymbol{w}}})^k \\
-&= (1-\gamma)\alpha^\top + (1-\gamma)\alpha^\top\gamma\mathbf{P}_{\pi_{\boldsymbol{w}}}\sum_{k=0}^{\infty} (\gamma \mathbf{P}_{\pi_{\boldsymbol{w}}})^k \\
-&= (1-\gamma)\alpha^\top + \gamma\boldsymbol{\xi}_\alpha^\top \mathbf{P}_{\pi_{\boldsymbol{w}}}
-\end{align*}
-$$
-
-
-The balance equation:
-
-$$
-\boldsymbol{\xi}_\alpha^\top = (1-\gamma)\alpha^\top + \gamma\boldsymbol{\xi}_\alpha^\top \mathbf{P}_{\pi_{\boldsymbol{w}}}
-$$
-
-
-shows that $\boldsymbol{\xi}_\alpha$ is a mixture distribution: with probability $1-\gamma$ you draw a state from the initial distribution $\alpha$ (reset), and with probability $\gamma$ you follow the policy dynamics $\mathbf{P}_{\pi_{\boldsymbol{w}}}$ from the current state (continue). This interpretation directly connects to the geometric process: at each step you either terminate and resample from $\alpha$ (with probability $1-\gamma$) or continue following the policy (with probability $\gamma$).
+showing that sampling from $\boldsymbol{\xi}_\alpha$ resets to $\alpha$ with
+probability $1 - \gamma$ and otherwise follows $\mathbf{P}_{\pi_{\boldsymbol{w}}}$
+with probability $\gamma$.
 
 ```{code-cell} python
 import numpy as np
@@ -911,204 +454,83 @@ def sample_from_discounted_visitation(
     gamma, 
     n_samples=1000
 ):
-    """Sample states from the discounted visitation distribution.
-    
-    Args:
-        alpha: Initial state distribution (vector of probabilities)
-        policy: Function (state -> action probabilities)
-        transition_model: Function (state, action -> next state probabilities)
-        gamma: Discount factor
-        n_samples: Number of states to sample
-    
-    Returns:
-        Array of sampled states
-    """
+    """Sample states from the discounted visitation distribution."""
     samples = []
     n_states = len(alpha)
     rng = np.random.default_rng(2026)
-    
-    # Initialize state from alpha
     current_state = rng.choice(n_states, p=alpha)
-    
+
     for _ in range(n_samples):
         samples.append(current_state)
-        
-        # With probability (1-gamma): reset
         if rng.random() > gamma:
             current_state = rng.choice(n_states, p=alpha)
-        # With probability gamma: continue
         else:
-            # Sample action from policy
-            action_probs = policy(current_state)
-            action = rng.choice(len(action_probs), p=action_probs)
-            
-            # Sample next state from transition model
-            next_state_probs = transition_model(current_state, action)
-            current_state = rng.choice(n_states, p=next_state_probs)
-    
+            action = rng.choice(len(policy(current_state)), p=policy(current_state))
+            current_state = rng.choice(n_states, p=transition_model(current_state, action))
     return np.array(samples)
 
-# Example usage for a simple 2-state MDP
-alpha = np.array([0.7, 0.3])  # Initial distribution
-policy = lambda s: np.array([0.8, 0.2])  # Dummy policy
-transition_model = lambda s, a: np.array([0.9, 0.1])  # Dummy transitions
-gamma = 0.9
-
-samples = sample_from_discounted_visitation(alpha, policy, transition_model, gamma)
-
-# Check empirical distribution
-print("Empirical state distribution:")
-print(np.bincount(samples) / len(samples))
+alpha = np.array([0.7, 0.3])
+policy = lambda s: np.array([0.8, 0.2])
+transition_model = lambda s, a: np.array([0.9, 0.1])
+samples = sample_from_discounted_visitation(alpha, policy, transition_model, gamma=0.9)
+print("Empirical state distribution:", np.bincount(samples) / len(samples))
 ```
 
-While the math shows that sampling from the discounted visitation distribution $\boldsymbol{\xi}_\alpha$ would give us unbiased policy gradient estimates, Thomas (2014) demonstrated that this implementation can be detrimental to performance in practice. The issue arises because terminating trajectories early (with probability $1-\gamma$) reduces the effective amount of data we collect from each trajectory. This early termination weakens the learning signal, as many trajectories don't reach meaningful terminal states or rewards.
+In practice, resetting with probability $1 - \gamma$ truncates trajectories
+before late rewards are reached, so implementations collect undiscounted
+rollouts while retaining $\gamma$ inside advantage estimates (a biased but
+empirically stronger estimator).
 
-Therefore, in practice, we typically sample complete trajectories from the undiscounted process (running the policy until natural termination or a fixed horizon) while still using $\gamma$ in the advantage estimation. This approach preserves the full learning signal from each trajectory and has been empirically shown to lead to better performance. 
+The bilevel structure behind the theorem also explains the stability condition
+for **actor-critic** methods: the outer loop updates $\boldsymbol{w}$ using
+the critic's estimates while the inner loop solves the Bellman equation for
+$v^{\pi_{\boldsymbol{w}}}$. {cite:t}`konda2002thesis` established convergence
+under a **two-timescale** condition in which the critic updates faster than
+the actor ($\alpha_\theta > \alpha_w$, or multiple critic steps per actor step),
+mirroring NFQCA's inner budgets ($K_q$ vs. $K_\pi$) and TD3's delayed policy
+updates in [Amortized Action Optimization](amortized-action-optimization.md).
 
-This is one of several cases in RL where the theoretically optimal procedure differs from the best practical implementation.
+## Stochastic Value Gradients
 
-### The Actor-Critic Architecture
-
-The policy gradient theorem shows that the gradient depends on the action-value function $q^{\pi_{\boldsymbol{w}}}(s,a)$. In practice, we do not have access to the true $q$-function and must estimate it. This leads to the **actor-critic** architecture: the **actor** maintains the policy $\pi_{\boldsymbol{w}}$, while the **critic** maintains an estimate of the value function.
-
-This architecture traces back to Sutton's 1984 thesis, where he proposed the Adaptive Heuristic Critic. The actor uses the critic's value estimates to compute advantage estimates for the policy gradient, while the critic learns from the same trajectories generated by the actor. The algorithms we developed earlier (REINFORCE with baseline, GAE, and the one-step actor-critic) are all instances of this architecture.
-
-We are simultaneously learning two functions that depend on each other, which creates a stability challenge. The actor's gradient uses the critic's estimates, but the critic is trained on data generated by the actor's policy. If both change too quickly, the learning process can become unstable.
-
-{cite:t}`konda2002thesis` analyzed this coupled learning problem and established convergence guarantees under a **two-timescale** condition: the critic must update faster than the actor. Intuitively, the critic needs to "track" the current policy's value function before the actor uses those estimates to update. If the actor moves too fast, it uses stale or inaccurate value estimates, leading to poor gradient estimates.
-
-In practice, this is implemented by using different learning rates: a larger learning rate $\alpha_\theta$ for the critic and a smaller learning rate $\alpha_w$ for the actor, with $\alpha_\theta > \alpha_w$. Alternatively, one can perform multiple critic updates per actor update. The soft actor-critic algorithm discussed earlier in the [amortization chapter](amortized-action-optimization.md) follows this same principle, inheriting the actor-critic structure while incorporating entropy regularization and learning Q-functions directly.
-
-The actor-critic architecture also connects to the bilevel optimization perspective of the policy gradient theorem: the outer problem optimizes the policy, while the inner problem solves for the value function given that policy. The two-timescale condition ensures that the inner problem is approximately solved before taking a step on the outer problem.
-
-## Reparameterization Methods in Reinforcement Learning
-
-When actions and dynamics admit differentiable sampling paths, how does
-pathwise differentiation change the variance and model requirements of policy
-optimization?
-
-When dynamics are known or can be learned, reparameterization provides an alternative to score function methods. By expressing actions and state transitions as deterministic functions of noise, we can backpropagate through trajectories to compute policy gradients with lower variance than score function estimators.
-
-### Stochastic Value Gradients
-
-The reparameterization trick requires that we can express our random variable as a deterministic function of noise. In reinforcement learning, this applies naturally when we have a learned model of the dynamics. Consider a stochastic policy $\pi_{\boldsymbol{w}}(a|s)$ that we can reparameterize as $a = \pi_{\boldsymbol{w}}(s,\epsilon)$ where $\epsilon \sim p(\epsilon)$, and a dynamics model $s' = f(s,a,\xi)$ where $\xi \sim p(\xi)$ represents environment stochasticity. Both transformations are deterministic given the noise variables.
-
-With these reparameterizations, we can write an $n$-step return as a differentiable function of the noise:
+When a differentiable dynamics model $s' = f(s, a, \xi)$ is available alongside
+a reparameterized policy $a = \pi_{\boldsymbol{w}}(s, \epsilon)$, the pathwise
+estimator ({eq}`eq:reparam-estimator`) differentiates through $n$ model rollout
+steps before bootstrapping with a critic {cite}`Heess2015`:
 
 $$
-R_n(s_0,\{\epsilon_i\},\{\xi_i\}) = \sum_{i=0}^{n-1} \gamma^i r(s_i,a_i)
+J^{\text{SVG}(n)}(\boldsymbol{w})
+= \mathbb{E}_{\{\epsilon_i\}, \{\xi_i\}}\left[\sum_{i=0}^{n-1} \gamma^i r(s_i, a_i) + \gamma^n q(s_n, a_n; \boldsymbol{\theta})\right].
 $$
 
-where $a_i = \pi_{\boldsymbol{w}}(s_i,\epsilon_i)$ and $s_{i+1} = f(s_i,a_i,\xi_i)$ for $i=0,...,n-1$. The objective becomes:
+Varying $n$ spans the entire continuum from model-free actor-critics to
+model-based trajectory optimization:
 
-$$
-J(\boldsymbol{w}) = \mathbb{E}_{\{\epsilon_i\},\{\xi_i\}}[R_n(s_0,\{\epsilon_i\},\{\xi_i\})]
-$$
+| **Horizon $n$** | **Gradient path** | **Examples** | **Main error / cost** |
+|:----------------|:------------------|:-------------|:----------------------|
+| **SVG(0)** | Critic only ($\nabla_a q \cdot \nabla_{\boldsymbol{w}}\pi_{\boldsymbol{w}}$) | DDPG, TD3, SAC | Critic approximation error; model-free |
+| **SVG($n$)** | $n$ model steps + terminal critic | Short-horizon model-based RL | Balances model drift vs. critic error |
+| **SVG($\infty$)** | Full simulated trajectory (no critic) | PILCO {cite}`deisenroth2011pilco`, Dreamer {cite}`hafner2019dreamer` | Compounding model error; vanishing/exploding gradients |
 
-We can now apply the reparameterization gradient estimator:
-
-$$
-\nabla_{\boldsymbol{w}}J(\boldsymbol{w}) = \mathbb{E}_{\{\epsilon_i\},\{\xi_i\}}\left[\nabla_{\boldsymbol{w}}R_n(s_0,\{\epsilon_i\},\{\xi_i\})\right]
-$$
-
-This gradient can be computed by automatic differentiation through the sequence of policy and model evaluations. The computation requires backpropagating through $n$ steps of model rollouts, which becomes expensive for large $n$ but avoids the high variance of score function estimators.
-
-The Stochastic Value Gradients (SVG) framework {cite:p}`Heess2015` uses this approach while introducing a hybrid objective that combines model rollouts with value function bootstrapping:
-
-$$
-J^{\text{SVG}(n)}(\boldsymbol{w}) = \mathbb{E}_{\{\epsilon_i\},\{\xi_i\}}\left[\sum_{i=0}^{n-1} \gamma^i r(s_i,a_i) + \gamma^n q(s_n,a_n;\theta)\right]
-$$
-
-The terminal value function $q(s_n,a_n;\theta)$ approximates the value beyond horizon $n$, allowing shorter rollouts while still capturing long-term value. This creates a spectrum of algorithms parameterized by $n$.
-
-#### SVG(0): Model-Free Reparameterization
-
-When $n=0$, the objective collapses to:
-
-$$
-J^{\text{SVG}(0)}(\boldsymbol{w}) = \mathbb{E}_{s \sim \rho}\mathbb{E}_{\epsilon \sim p(\epsilon)}\left[q(s,\pi_{\boldsymbol{w}}(s,\epsilon);\theta)\right]
-$$
-
-No model is required. We simply differentiate the critic with respect to actions sampled from the reparameterized policy. This is the approach used in DDPG {cite:p}`lillicrap2015continuous` (with a deterministic policy where $\epsilon$ is absent) and SAC {cite:p}`haarnoja2018soft` (where $\epsilon$ produces the stochastic component). The gradient is:
-
-$$
-\nabla_{\boldsymbol{w}} J^{\text{SVG}(0)} = \mathbb{E}_{s,\epsilon}\left[\nabla_a q(s,a;\theta)\big|_{a=\pi_{\boldsymbol{w}}(s,\epsilon)} \nabla_{\boldsymbol{w}} \pi_{\boldsymbol{w}}(s,\epsilon)\right]
-$$
-
-This requires only that the critic $q$ be differentiable with respect to actions, not a learned dynamics model. All bias comes from errors in the value function approximation.
-
-#### SVG(1) to SVG($n$): Model-Based Rollouts
-
-For $n \geq 1$, we unroll a learned dynamics model for $n$ steps before bootstrapping with the critic. Consider SVG(1):
-
-$$
-J^{\text{SVG}(1)}(\boldsymbol{w}) = \mathbb{E}_{s,\epsilon,\xi}\left[r(s,\pi_{\boldsymbol{w}}(s,\epsilon)) + \gamma q(f(s,\pi_{\boldsymbol{w}}(s,\epsilon),\xi), \pi_{\boldsymbol{w}}(s',\epsilon');\theta)\right]
-$$
-
-where $s' = f(s,\pi_{\boldsymbol{w}}(s,\epsilon),\xi)$ is the next state predicted by the model. The gradient now flows through both the reward and the model transition. Increasing $n$ propagates reward information more directly through the model rollout, reducing reliance on the critic. However, model errors compound over the horizon. If the model is inaccurate, longer rollouts can degrade performance.
-
-#### SVG($\infty$): Pure Model-Based Optimization
-
-As $n \to \infty$, we eliminate the critic entirely:
-
-$$
-J^{\text{SVG}(\infty)}(\boldsymbol{w}) = \mathbb{E}_{\{\epsilon_i\},\{\xi_i\}}\left[\sum_{i=0}^{T-1} \gamma^i r(s_i,\pi_{\boldsymbol{w}}(s_i,\epsilon_i))\right]
-$$
-
-This is pure model-based policy optimization, differentiating through the entire trajectory. Approaches like PILCO {cite:p}`deisenroth2011pilco` and Dreamer {cite:p}`hafner2019dreamer` operate in this regime. With an accurate model, this provides the most direct gradient signal. The tradeoff is computational: backpropagating through hundreds of time steps is expensive, and gradient magnitudes can explode or vanish over long horizons.
-
-The choice of $n$ reflects a fundamental bias-variance tradeoff. Small $n$ relies on the critic for long-term value estimation, inheriting its approximation errors. Large $n$ relies on the model, accumulating its prediction errors. In practice, intermediate values like $n=5$ or $n=10$ often work well when combined with a reasonably accurate learned model.
-
-#### Noise Inference for Off-Policy Learning
-
-A subtle issue arises when combining reparameterization with experience replay. SVG naturally supports off-policy learning: states $s$ can be sampled from a replay buffer rather than the current policy. However, reparameterization requires the noise variables $\epsilon$ that generated each action.
-
-For on-policy data, we can simply store $\epsilon$ alongside each transition $(s, a, r, s')$. For off-policy data collected under a different policy, the noise is unknown. To apply reparameterization gradients to such data, we must *infer* the noise that would have produced the observed action under the current policy.
-
-For invertible policies, this is straightforward. If $a = \pi_{\boldsymbol{w}}(s, \epsilon)$ with $\epsilon \sim \mathcal{N}(0, I)$, and the policy takes the form $a = \mu_{\boldsymbol{w}}(s) + \sigma_{\boldsymbol{w}}(s) \odot \epsilon$ (as in a Gaussian policy), we can recover the noise exactly:
-
-$$
-\epsilon = \frac{a - \mu_{\boldsymbol{w}}(s)}{\sigma_{\boldsymbol{w}}(s)}
-$$
-
-This recovered $\epsilon$ can then be used for gradient computation. However, this introduces a subtle dependence: the inferred $\epsilon$ depends on the current policy parameters $\boldsymbol{w}$, not just the data. As the policy changes during training, the same action $a$ corresponds to different noise values.
-
-For dynamics noise $\xi$, the situation is more complex. If we have a probabilistic model $s' = f(s, a, \xi)$ and observe the actual next state $s'$, we could in principle infer $\xi$. In practice, environment stochasticity is often treated as irreducible: we cannot replay the exact same noise realization. SVG handles this by either: (1) using deterministic models and ignoring environment stochasticity, (2) re-simulating from the model rather than using observed next states, or (3) using importance weighting to correct for the distribution mismatch.
-
-The noise inference perspective connects reparameterization gradients to the broader question of credit assignment in RL. By explicitly tracking which noise realizations led to which outcomes, we can more precisely attribute value to policy parameters rather than to lucky or unlucky samples.
-
-When dynamics are deterministic or can be accurately reparameterized, SVG-style methods offer an efficient alternative to the score function methods developed in the previous section. However, many reinforcement learning problems involve unknown dynamics or dynamics that resist accurate modeling. In those settings, score function methods remain the primary tool since they require only the ability to sample trajectories under the policy.
+On off-policy replay data, evaluating pathwise gradients requires the noise
+$\epsilon$ that generated an observed action; for an invertible Gaussian policy
+$a = \mu_{\boldsymbol{w}}(s) + \sigma_{\boldsymbol{w}}(s)\odot \epsilon$, this
+can be inferred via $\epsilon = (a - \mu_{\boldsymbol{w}}(s))/\sigma_{\boldsymbol{w}}(s)$,
+while environment noise $\xi$ is handled by deterministic models, re-simulation,
+or importance weighting.
 
 ## Summary
 
-The trajectory score supplies a model-free policy gradient because the
-transition terms do not depend on the policy parameters. Conditional returns,
-state-dependent baselines, generalized advantage estimates, and learned
-critics reduce its variance. Importance ratios then compare data from an older
-policy with the current one, while PPO clips those ratios to limit the update.
+Trajectory score functions give model-free policy gradients because transition
+dynamics cancel in $\nabla_{\boldsymbol{w}} \log p(\tau; \boldsymbol{w})$.
+Causality, state-dependent baselines, GAE, and PPO's clipped importance ratios
+control variance and allow multi-epoch data reuse. The SwingRL experiment
+separates algorithm diagnostics, task success, and physical model validity.
+Implicit differentiation of the Bellman equation yields the Policy Gradient
+Theorem and its two-timescale actor-critic structure, while Stochastic Value
+Gradients connect reparameterized actor-critics ($\text{SVG}(0)$) back to
+differentiable trajectory optimization ($\text{SVG}(\infty)$).
 
-The SwingRL experiment separated a correct PPO implementation from a
-successful control result. Across five million total training interactions, PPO
-improved the shaped return but produced no full rotations. The structured controller
-solved the nominal rigid-link problem without policy training, then failed a
-different test because the resulting trajectory required a chain to push.
-Algorithm diagnostics, task success, and model validity therefore remain
-separate parts of the evaluation.
-
-The policy-gradient theorem expresses the same derivative through discounted
-state visitation and action values. Approximating those values produces the
-actor-critic architecture, with a faster critic update supplying the signal
-used by the actor.
-
-When dynamics models are available, reparameterization through stochastic
-value gradients supplies a lower-variance alternative. SVG(0) recovers
-actor-critic methods such as DDPG and SAC, while SVG($\infty$) differentiates
-through a complete simulated trajectory. The resulting choice is now explicit:
-score methods trade variance for minimal model assumptions; pathwise methods
-trade stronger differentiability assumptions for lower-variance credit
-assignment.
-
-## Self-checks
+## Exercises
 
 :::{exercise} Score-function requirement
 :label: ex-pg-check-1
@@ -1119,7 +541,7 @@ Does the likelihood-ratio policy-gradient estimator require differentiating the 
 :::{solution} ex-pg-check-1
 :class: dropdown
 
-No. It differentiates the log probability of sampled actions under the policy and weights that score by sampled returns or advantages; the environment need only generate trajectories.
+No. Because $\log p(\tau; \boldsymbol{w})$ separates into policy terms plus dynamics terms independent of $\boldsymbol{w}$, only $\nabla_{\boldsymbol{w}}\log\pi_{\boldsymbol{w}}(a_t \mid s_t)$ survives.
 :::
 
 :::{exercise} Baseline bias
@@ -1131,5 +553,62 @@ Why can a state-dependent baseline reduce variance without biasing the score-fun
 :::{solution} ex-pg-check-2
 :class: dropdown
 
-Conditioned on a state, the expected policy score is zero: $\sum_a\pi(a|s)\nabla\log\pi(a|s)=0$. Multiplying a state-only baseline by that score therefore has zero expectation.
+By {eq}`eq:score-function-zero-mean`, $\mathbb{E}_{a_t}[\nabla_{\boldsymbol{w}}\log\pi_{\boldsymbol{w}}(a_t \mid s_t)] = 0$, so multiplying by any state-only function $b(s_t)$ adds zero expectation.
+:::
+
+:::{exercise} Computing GAE by hand
+:label: ex-pg-gae-hand
+
+A two-step episode with $\gamma = 0.9$ produces rewards $r_0 = 1$, $r_1 = 2$,
+and value predictions $v(s_0) = 2.0$, $v(s_1) = 1.5$, $v(s_2) = 0$. Compute
+$\delta_0, \delta_1$ and $A_0^{\lambda}$ for $\lambda \in \{0, 0.5, 1\}$, and
+verify that $A_0^{1} = G_0 - v(s_0)$.
+:::
+
+:::{solution} ex-pg-gae-hand
+:class: dropdown
+
+$\delta_0 = 1 + 0.9(1.5) - 2.0 = 0.35$ and $\delta_1 = 2 + 0 - 1.5 = 0.50$.
+Using $A_0^\lambda = \delta_0 + (\gamma \lambda)\delta_1$: $A_0^0 = 0.35$,
+$A_0^{0.5} = 0.35 + 0.45(0.50) = 0.575$, and $A_0^1 = 0.35 + 0.9(0.50) = 0.80$.
+Check: $G_0 - v(s_0) = (1 + 0.9 \times 2) - 2.0 = 0.80$.
+:::
+
+:::{exercise} PPO clipping and gradient cutoff
+:label: ex-pg-ppo-clip
+
+For $\ell^{\text{CLIP}}(\rho) = \min(\rho A, \operatorname{clip}(\rho, 1 - \epsilon, 1 + \epsilon) A)$
+with $\epsilon = 0.2$, evaluate $\ell^{\text{CLIP}}$ and $\partial \ell^{\text{CLIP}}/\partial \rho$
+at $\rho = 1.3$ and $\rho = 0.7$ for both $A = +2$ and $A = -2$. When does
+clipping zero out the gradient?
+:::
+
+:::{solution} ex-pg-ppo-clip
+:class: dropdown
+
+For $A = +2$: at $\rho = 1.3$, $\min(2.6, 2.4) = 2.4$ (gradient $0$); at
+$\rho = 0.7$, $\min(1.4, 1.6) = 1.4$ (gradient $+2$). For $A = -2$: at
+$\rho = 1.3$, $\min(-2.6, -2.4) = -2.6$ (gradient $-2$); at $\rho = 0.7$,
+$\min(-1.4, -1.6) = -1.6$ (gradient $0$). Clipping zeroes the gradient only
+once $\rho$ crosses the boundary in the improving direction, while keeping
+corrections active if $\rho$ moves the wrong way.
+:::
+
+:::{exercise} Discounted visitation as a geometric process
+:label: ex-pg-visitation
+
+Using $\boldsymbol{\xi}_\alpha^\top = (1 - \gamma)\alpha^\top + \gamma \boldsymbol{\xi}_\alpha^\top \mathbf{P}_{\pi}$,
+verify that $\boldsymbol{\xi}_\alpha^\top \mathbf{1} = 1$, and explain why
+implementations typically collect undiscounted rollouts instead.
+:::
+
+:::{solution} ex-pg-visitation
+:class: dropdown
+
+Right-multiplying by $\mathbf{1}$ with $\mathbf{P}_\pi\mathbf{1} = \mathbf{1}$
+and $\alpha^\top\mathbf{1} = 1$ gives $(1 - \gamma)\boldsymbol{\xi}_\alpha^\top\mathbf{1} = 1 - \gamma$,
+so $\boldsymbol{\xi}_\alpha^\top\mathbf{1} = 1$. Sampling literally from
+$\boldsymbol{\xi}_\alpha$ terminates episodes with probability $1 - \gamma$ at
+every step, cutting off late rewards; running full episodes while discounting
+advantages keeps the learning signal intact.
 :::

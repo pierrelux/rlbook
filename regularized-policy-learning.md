@@ -10,519 +10,305 @@ kernelspec:
   language: python
   name: python3
 ---
+
 # Regularized and Residual-Based Policy Learning
 
-DDPG and TD3 address continuous actions by learning a deterministic policy that amortizes the $\arg\max_a q(s,a)$ operation. A deterministic policy does not explore by itself. It needs noise added to its actions (Gaussian perturbations in TD3), and without enough coverage of the state-action space it can settle on a suboptimal deterministic behavior.
-
-Gradient estimators make stochastic actors trainable, while regularized dynamic
-programming specifies the stochastic policy they should approach. Can the two be combined to avoid both the integral over continuous actions
-in the soft Bellman equation and the repeated optimization of a hard
-maximum?
-
-[Entropy-regularized dynamic programming](regularized-dp.md) presents an alternative: MDPs where the agent maximizes expected return plus a bonus for policy randomness. This yields stochastic policies with exploration built into the objective itself. The smooth Bellman operator replaces the hard max with a soft-max:
+[Entropy-regularized dynamic programming](regularized-dp.md) replaces the hard
+maximum with a smooth log-sum-exp backup, yielding stochastic policies with
+exploration built into the objective. Over continuous actions
+$\mathcal{A} \subset \mathbb{R}^m$, however, the soft value becomes an
+intractable log-partition integral:
 
 $$
-v^*(s) = \frac{1}{\beta} \log \sum_{a \in \mathcal{A}} \exp\left(\beta \cdot q^*(s,a)\right)
+v^*(s) = \alpha \log \int_{\mathcal{A}} \exp\!\big(q^*(s, a) / \alpha\big) \, da, \qquad \alpha > 0.
 $$
 
-where $\beta = 1/\alpha$ is the inverse temperature and $\alpha$ is the entropy regularization weight. For finite action spaces, this log-sum-exp is easy to compute. But for continuous actions $\mathcal{A} \subset \mathbb{R}^m$, the sum becomes an integral:
+Two algorithms bypass this integral in different ways. **Soft Actor-Critic
+(SAC)** stays inside the fitted Q-iteration template, amortizing the optimal
+Boltzmann policy via KL projection and the reparameterization trick. **Path
+Consistency Learning (PCL)** leaves successive approximation altogether and
+minimizes a multi-step Bellman residual directly, gaining off-policy
+telescoping without importance weights when dynamics are deterministic.
+Throughout, $\boldsymbol{\theta}$ denotes critic or value parameters and
+$\boldsymbol{w}$ denotes policy parameters.
+
+::::{admonition} Learning Goals
+:class: note
+
+After completing this chapter, you should be able to:
+- Rewrite the continuous soft Bellman backup as an expectation and derive SAC's actor loss by KL projection onto the Boltzmann distribution
+- Explain how SAC combines twin critics, EMA targets, and reparameterization inside the fitted Q-iteration template
+- Derive the PCL path residual and explain why it requires both deterministic dynamics and entropy regularization
+- Contrast successive approximation (SAC), residual minimization (PCL), and online sampling (MPPI)
+
+**Prerequisites:** entropy-regularized Bellman operators ([Entropy-Regularized DP](regularized-dp.md)), twin critics and EMA ([Amortized Action Optimization](amortized-action-optimization.md)), and reparameterization ([Gradient Estimation](gradient-estimation.md)).
+::::
+
+## Soft Actor-Critic (SAC)
+
+Under entropy regularization, the optimal policy is the Boltzmann density
+$\pi^*(a \mid s) = \exp((q^*(s, a) - v^*(s)) / \alpha)$. Taking logs gives
+$v^*(s) = q^*(s, a) - \alpha \log \pi^*(a \mid s)$, and taking expectations
+under $\pi^*$ turns the log-partition integral into a sampleable expectation:
 
 $$
-v^*(s) = \frac{1}{\beta} \log \int_{\mathcal{A}} \exp\left(\beta \cdot q^*(s,a)\right) da
+v^*(s) = \mathbb{E}_{a \sim \pi^*(\cdot \mid s)}\big[q^*(s, a) - \alpha \log \pi^*(a \mid s)\big].
 $$
 
-This integral over the action space has no closed form in general. The smoothing that gives stochastic policies therefore creates a computational problem of its own, analogous to the $\arg\max$ over continuous actions in standard FQI.
-
-## From Intractable Integral to Tractable Expectation
-
-The integral that defines the log-partition function over continuous actions
-can be rewritten as an expectation under the policy being learned.
-
-Soft actor-critic (SAC) {cite:p}`haarnoja2018soft,haarnoja2018sacapplications` exploits an equivalence between the intractable integral and an expectation. The optimal policy under entropy regularization is the Boltzmann distribution $\pi^*(a|s) \propto \exp(\beta \cdot q^*(s,a))$. Under this policy, the soft value function becomes:
+**SAC** {cite:p}`haarnoja2018soft,haarnoja2018sacapplications` learns a
+stochastic actor $\pi_{\boldsymbol{w}}(a \mid s)$ to approximate $\pi^*$ and
+combines single-sample soft backups with TD3's twin target critics:
 
 $$
-v^*(s) = \mathbb{E}_{a \sim \pi^*(\cdot|s)}\left[q^*(s,a) - \alpha \log \pi^*(a|s)\right]
+y_i = r_i + \gamma \left[\min_{j \in \{1, 2\}} q^j\big(s'_i, \tilde{a}'_i; \boldsymbol{\theta}^j_{\text{target}}\big) - \alpha \log \pi_{\boldsymbol{w}}(\tilde{a}'_i \mid s'_i)\right], \qquad \tilde{a}'_i \sim \pi_{\boldsymbol{w}}(\cdot \mid s'_i).
 $$
 
-This converts the intractable integral into an expectation we can estimate by sampling. SAC learns a parametric policy $\pi_{\boldsymbol{\phi}}$ that approximates the Boltzmann distribution, enabling fast action selection via a single forward pass. For bootstrap targets, SAC samples $\tilde{a}' \sim \pi_{\boldsymbol{\phi}}(\cdot|s')$ and computes:
+To push $\pi_{\boldsymbol{w}}$ toward the Boltzmann distribution induced by the
+current critic without computing $Z_{\boldsymbol{\theta}}(s) = \int \exp(q(s, a;
+\boldsymbol{\theta}) / \alpha)\,da$, SAC minimizes the KL divergence averaged
+over buffer states:
 
 $$
-y = r + \gamma \left[\min_{j=1,2} q^j_{\boldsymbol{\theta}_{\text{target}}}(s', \tilde{a}') - \alpha \log \pi_{\boldsymbol{\phi}}(\tilde{a}'|s')\right]
+\min_{\boldsymbol{w}} \; \mathbb{E}_{s \sim \hat{P}_{\mathcal{B}}}\left[
+  D_{\text{KL}}\!\left(\pi_{\boldsymbol{w}}(\cdot \mid s) \,\Big\|\, \frac{\exp(q(s, \cdot; \boldsymbol{\theta}) / \alpha)}{Z_{\boldsymbol{\theta}}(s)}\right)
+\right].
 $$
 
-The minimum over twin Q-networks applies the clipped double-Q trick from TD3. Exploration comes from the policy's stochasticity rather than external noise.
-
-## Learning the Policy: Matching the Boltzmann Distribution
-
-The Q-network update assumes a policy $\pi_{\boldsymbol{\phi}}$ that approximates the Boltzmann distribution $\pi^*(a|s) \propto \exp(\beta \cdot q^*(s,a))$. Training such a policy presents a problem: the Boltzmann distribution requires the partition function $Z(s) = \int_{\mathcal{A}} \exp(\beta \cdot q(s,a))da$, the very integral we are trying to avoid. SAC sidesteps this by minimizing the KL divergence from the policy to the (unnormalized) Boltzmann distribution:
+Scaling by $\alpha$ isolates $\alpha \log Z_{\boldsymbol{\theta}}(s)$, which
+is independent of $\boldsymbol{w}$ and drops out, leaving
 
 $$
-\min_{\boldsymbol{\phi}} \mathbb{E}_{s \sim \mathcal{D}}\left[D_{KL}\left(\pi_{\boldsymbol{\phi}}(\cdot|s) \| \frac{\exp(\beta \cdot q_{\boldsymbol{\theta}}(s,\cdot))}{Z_{\boldsymbol{\theta}}(s)}\right)\right]
-$$
+\min_{\boldsymbol{w}} \; \mathbb{E}_{s \sim \hat{P}_{\mathcal{B}}}\, \mathbb{E}_{a \sim \pi_{\boldsymbol{w}}(\cdot \mid s)}
+\big[\alpha \log \pi_{\boldsymbol{w}}(a \mid s) - q(s, a; \boldsymbol{\theta})\big].
+$$ (eq:sac-actor-obj)
 
-Since $\log Z_{\boldsymbol{\theta}}(s)$ does not depend on $\boldsymbol{\phi}$, this reduces to:
-
-$$
-\min_{\boldsymbol{\phi}} \mathbb{E}_{s \sim \mathcal{D}}\mathbb{E}_{a \sim \pi_{\boldsymbol{\phi}}(\cdot|s)}\left[\alpha \log \pi_{\boldsymbol{\phi}}(a|s) - q_{\boldsymbol{\theta}}(s,a)\right]
-$$
-
-This pushes probability toward high Q-value actions while the $\log \pi_{\boldsymbol{\phi}}$ term penalizes concentrating probability mass, maintaining entropy. The entropy bonus comes from the KL divergence structure rather than from an explicit regularization term.
-
-To estimate gradients of this objective, we face a technical problem: the policy parameters $\boldsymbol{\phi}$ appear in the sampling distribution $\pi_{\boldsymbol{\phi}}$, making $\nabla_{\boldsymbol{\phi}} \mathbb{E}_{a \sim \pi_{\boldsymbol{\phi}}}[\cdot]$ difficult to compute. SAC uses a Gaussian policy $\pi_{\boldsymbol{\phi}}(a|s) = \mathcal{N}(\mu_{\boldsymbol{\phi}}(s), \sigma_{\boldsymbol{\phi}}(s)^2)$ with the reparameterization trick. Express samples as a deterministic function of parameters and independent noise:
-
-$$
-a = f_{\boldsymbol{\phi}}(s, \epsilon) = \mu_{\boldsymbol{\phi}}(s) + \sigma_{\boldsymbol{\phi}}(s) \odot \epsilon, \quad \epsilon \sim \mathcal{N}(0, I)
-$$
-
-This moves $\boldsymbol{\phi}$ out of the sampling distribution and into the integrand:
-
-$$
-\min_{\boldsymbol{\phi}} \mathbb{E}_{s \sim \mathcal{D}}\mathbb{E}_{\epsilon \sim \mathcal{N}(0,I)}\left[\alpha \log \pi_{\boldsymbol{\phi}}(f_{\boldsymbol{\phi}}(s,\epsilon)|s) - q_{\boldsymbol{\theta}}(s,f_{\boldsymbol{\phi}}(s,\epsilon))\right]
-$$
-
-We can now differentiate through $f_{\boldsymbol{\phi}}$ and the Q-network, as DDPG differentiates through a deterministic policy. SAC extends this by sampling noise $\epsilon$ at each gradient step rather than outputting a single deterministic action.
-
+Applying the reparameterization trick ({eq}`eq:reparam-estimator`) to a
+squashed Gaussian policy $a = f_{\boldsymbol{w}}(s, \epsilon) =
+\tanh(\mu_{\boldsymbol{w}}(s) + \sigma_{\boldsymbol{w}}(s) \odot \epsilon)$
+with $\epsilon \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ moves $\boldsymbol{w}$
+out of the sampling distribution so backpropagation flows directly through
+$f_{\boldsymbol{w}}$ and the critic.
 
 ```{prf:algorithm} Soft Actor-Critic (SAC)
 :label: sac
 
-**Input:** MDP $(S, \mathcal{A}, P, R, \gamma)$, twin Q-networks $q^1(s,a; \boldsymbol{\theta}^1), q^2(s,a; \boldsymbol{\theta}^2)$, policy $\pi_{\boldsymbol{\phi}}$, learning rates $\alpha_q, \alpha_\pi$, replay buffer capacity $B$, mini-batch size $b$, EMA rate $\tau$, entropy weight $\alpha$
+**Input:** MDP $(S, \mathcal{A}, P, R, \gamma)$, twin critics $q^1(\cdot;\boldsymbol{\theta}^1), q^2(\cdot;\boldsymbol{\theta}^2)$, stochastic actor $\pi_{\boldsymbol{w}}$, learning rates $\eta_q, \eta_\pi$, buffer capacity $B$, mini-batch size $b$, EMA rate $\tau$, entropy weight $\alpha$
 
-**Output:** Q-function parameters $\boldsymbol{\theta}^1, \boldsymbol{\theta}^2$, policy parameters $\boldsymbol{\phi}$
+**Output:** Critic parameters $\boldsymbol{\theta}^1_t, \boldsymbol{\theta}^2_t$, actor parameters $\boldsymbol{w}_t$
 
-1. Initialize $\boldsymbol{\theta}^1_0, \boldsymbol{\theta}^2_0, \boldsymbol{\phi}_0$ randomly
-2. $\boldsymbol{\theta}^1_{\text{target}} \leftarrow \boldsymbol{\theta}^1_0$, $\boldsymbol{\theta}^2_{\text{target}} \leftarrow \boldsymbol{\theta}^2_0$
-3. Initialize replay buffer $\mathcal{B}$ with capacity $B$
-4. $t \leftarrow 0$
-5. **while** training **do**
-    1. Observe state $s$
-    2. Sample action: $a \sim \pi_{\boldsymbol{\phi}_t}(\cdot|s)$ $\quad$ // Stochastic policy provides exploration
-    3. Execute $a$, observe reward $r$ and next state $s'$
-    4. Store $(s,a,r,s')$ in $\mathcal{B}$, replacing oldest if full
-    5. Sample mini-batch $\{(s_i,a_i,r_i,s_i')\}_{i=1}^b$ from $\mathcal{B}$
-    6. **// Update Q-networks: bootstrap using single-sample soft value estimate**
-    7. **for** each $s'_i$ **do** sample $\tilde{a}'_i \sim \pi_{\boldsymbol{\phi}_t}(\cdot|s'_i)$
-    8. $y_i \leftarrow r_i + \gamma \left[\min(q^1(s'_i, \tilde{a}'_i; \boldsymbol{\theta}^1_{\text{target}}), q^2(s'_i, \tilde{a}'_i; \boldsymbol{\theta}^2_{\text{target}})) - \alpha \log \pi_{\boldsymbol{\phi}_t}(\tilde{a}'_i|s'_i)\right]$
-    9. $\boldsymbol{\theta}^1_{t+1} \leftarrow \boldsymbol{\theta}^1_t - \alpha_q \nabla_{\boldsymbol{\theta}} \frac{1}{b}\sum_{i=1}^b(q^1(s_i,a_i;\boldsymbol{\theta}^1_t) - y_i)^2$
-    10. $\boldsymbol{\theta}^2_{t+1} \leftarrow \boldsymbol{\theta}^2_t - \alpha_q \nabla_{\boldsymbol{\theta}} \frac{1}{b}\sum_{i=1}^b(q^2(s_i,a_i;\boldsymbol{\theta}^2_t) - y_i)^2$
-    11. **// Update policy: minimize KL to Boltzmann distribution**
-    12. **for** each $s_i$ **do** sample $\epsilon_i \sim \mathcal{N}(0,I)$ and compute $\hat{a}_i = f_{\boldsymbol{\phi}_t}(s_i, \epsilon_i)$ $\quad$ // Reparameterization
-    13. $\boldsymbol{\phi}_{t+1} \leftarrow \boldsymbol{\phi}_t - \alpha_\pi \nabla_{\boldsymbol{\phi}} \frac{1}{b}\sum_{i=1}^b \left[\alpha \log \pi_{\boldsymbol{\phi}_t}(\hat{a}_i|s_i) - \min_{j=1,2} q^j(s_i, \hat{a}_i; \boldsymbol{\theta}^j_{t+1})\right]$
-    14. **// EMA update for Q-network targets**
-    15. $\boldsymbol{\theta}^1_{\text{target}} \leftarrow \tau \boldsymbol{\theta}^1_{t+1} + (1-\tau)\boldsymbol{\theta}^1_{\text{target}}$
-    16. $\boldsymbol{\theta}^2_{\text{target}} \leftarrow \tau \boldsymbol{\theta}^2_{t+1} + (1-\tau)\boldsymbol{\theta}^2_{\text{target}}$
-    17. $t \leftarrow t + 1$
-6. **return** $\boldsymbol{\theta}^1_t, \boldsymbol{\theta}^2_t, \boldsymbol{\phi}_t$
+1. Initialize $\boldsymbol{\theta}^1_0, \boldsymbol{\theta}^2_0, \boldsymbol{w}_0$; copy targets $\boldsymbol{\theta}^1_{\text{target}}, \boldsymbol{\theta}^2_{\text{target}}$; empty buffer $\mathcal{B}$; $t \leftarrow 0$
+2. **while** training **do**
+    1. Sample $a \sim \pi_{\boldsymbol{w}_t}(\cdot \mid s)$, execute $a$, observe $r, s'$, store $(s,a,r,s')$ in $\mathcal{B}$
+    2. Sample mini-batch $\{(s_i,a_i,r_i,s'_i)\}_{i=1}^b$ from $\mathcal{B}$
+    3. **Critic update:** sample $\tilde{a}'_i \sim \pi_{\boldsymbol{w}_t}(\cdot \mid s'_i)$, form $y_i \leftarrow r_i + \gamma \big[\min_{j \in \{1,2\}} q^j(s'_i, \tilde{a}'_i; \boldsymbol{\theta}^j_{\text{target}}) - \alpha \log \pi_{\boldsymbol{w}_t}(\tilde{a}'_i \mid s'_i)\big]$, and take a gradient step on $\frac{1}{b}\sum_i (q^j(s_i,a_i;\boldsymbol{\theta}^j_t) - y_i)^2$ for $j \in \{1, 2\}$
+    4. **Actor update:** draw $\epsilon_i \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$, set $\hat{a}_i = f_{\boldsymbol{w}_t}(s_i, \epsilon_i)$, and step $\boldsymbol{w}_{t+1} \leftarrow \boldsymbol{w}_t - \eta_\pi \nabla_{\boldsymbol{w}} \frac{1}{b}\sum_i \big[\alpha \log \pi_{\boldsymbol{w}_t}(\hat{a}_i \mid s_i) - \min_{j \in \{1,2\}} q^j(s_i, \hat{a}_i; \boldsymbol{\theta}^j_{t+1})\big]$
+    5. **EMA target sync:** $\boldsymbol{\theta}^j_{\text{target}} \leftarrow \tau \boldsymbol{\theta}^j_{t+1} + (1-\tau)\boldsymbol{\theta}^j_{\text{target}}$ for $j \in \{1, 2\}$; $t \leftarrow t + 1$
+3. **return** $\boldsymbol{\theta}^1_t, \boldsymbol{\theta}^2_t, \boldsymbol{w}_t$
 ```
 
-The algorithm interleaves three updates. The Q-networks (lines 7-10) follow fitted Q-iteration with the soft Bellman target: sample a next action $\tilde{a}'_i$ from the current policy, compute the entropy-adjusted target $y_i = r_i + \gamma[\min_j q^j_{\text{target}}(s'_i, \tilde{a}'_i) - \alpha \log \pi_{\boldsymbol{\phi}}(\tilde{a}'_i|s'_i)]$, and minimize squared error. The minimum over twin Q-networks mitigates overestimation as in TD3. The policy (lines 12-13) updates to match the Boltzmann distribution induced by the current Q-function, using the reparameterization trick for gradient estimation. Target networks update via EMA (lines 15-16) to stabilize training.
-
-The stochastic policy serves the same amortization purpose as in DDPG and TD3: it replaces the intractable $\arg\max$ operation with a fast network forward pass. SAC's entropy regularization produces exploration through the policy's inherent stochasticity rather than external noise. As a result, SAC is less sensitive to hyperparameters, and there is no exploration schedule to tune.
+SAC preserves the entire fitted Q-iteration template of TD3: replay buffer,
+twin EMA critics, and amortized actor. Replacing deterministic targets and
+action noise with soft backups and a reparameterized stochastic actor builds
+exploration directly into the objective.
 
 ## Path Consistency Learning (PCL)
 
-DDPG, TD3, and SAC all follow the same solution template from fitted Q-iteration: compute Bellman targets using the current Q-function, fit the Q-function to those targets, repeat. This is **successive approximation**, the function iteration $v_{k+1} = \Proj \Bellman v_k$ of the [chapter on fitted value methods](approximate-bellman-equations.md).
+DDPG, TD3, and SAC are **successive approximation** methods ($v_{k+1} =
+\Proj \Bellman v_k$). **Path Consistency Learning (PCL)** {cite:p}`Nachum2017`
+instead solves the soft Bellman equation by **Bellman residual minimization**
+([Parametric Value Functions](weighted-residual-methods.md)): minimizing a
+squared multi-step residual directly, with no target networks.
 
-Path Consistency Learning (PCL) {cite:p}`Nachum2017` solves the Bellman equation differently. Instead of iterating the operator, it directly minimizes a **residual**. This is the least-squares approach of weighted-residual methods: solve $\Residual(v) = 0$ by minimizing $\|\Residual(v)\|^2$. It relies on a structure that one-step methods do not use, the smooth Bellman operator under deterministic dynamics.
-
-### The Path Consistency Property
-
-Consider the Q-function Bellman equation from [entropy-regularized dynamic programming](regularized-dp.md). Under general stochastic dynamics, it involves an expectation over next states:
-
-$$
-q^*(s,a) = r(s,a) + \gamma \mathbb{E}_{s'}[v^*(s')]
-$$
-
-Suppose the dynamics are deterministic: $s' = f(s,a)$. The next state is uniquely determined, so the expectation disappears:
+For a general policy $\pi$, the soft value is an expectation over actions,
 
 $$
-q^*(s,a) = r(s,a) + \gamma v^*(f(s,a))
-$$
-
-The value function relates to Q-functions through the soft-max:
-
-$$
-v^*(s) = \alpha \log \int_{\mathcal{A}} \exp(q^*(s,a)/\alpha) da
-$$
-
-Contrast two cases: general policies versus the optimal Boltzmann policy.
-
-**For general policies**, the value equals an expectation:
-
-$$
-v^\pi(s) = \mathbb{E}_{a \sim \pi(\cdot|s)}[q^\pi(s,a) - \alpha \log \pi(a|s)]
+v^\pi(s) = \mathbb{E}_{a \sim \pi(\cdot \mid s)}\big[q^\pi(s, a) - \alpha \log \pi(a \mid s)\big],
 $$ (eq:v-general-policy)
 
-This is an average. For a single observed action $a$, we have:
+so individual actions carry sampling error. For the **optimal** Boltzmann
+policy $\pi^*(a \mid s) = \exp((q^*(s, a) - v^*(s)) / \alpha)$, that average
+collapses into a pointwise identity valid for *every* action $a \in \mathcal{A}$:
 
 $$
-q^\pi(s,a) - \alpha\log\pi(a|s) = v^\pi(s) + \varepsilon(s,a)
-$$
-
-where $\varepsilon(s,a)$ is sampling error with $\mathbb{E}_{a \sim \pi}[\varepsilon(s,a)] = 0$. Individual actions give noisy estimates that fluctuate around the mean.
-
-**For the optimal policy under entropy regularization**, the Boltzmann form of the policy gives an identity that holds exactly at every action. The optimal policy is:
-
-$$
-\pi^*(a|s) = \frac{\exp(q^*(s,a)/\alpha)}{\exp(v^*(s)/\alpha)}
-$$
-
-Taking logarithms and rearranging:
-
-$$
-v^*(s) = q^*(s,a) - \alpha \log \pi^*(a|s) \quad \text{for all } a
+v^*(s) = q^*(s, a) - \alpha \log \pi^*(a \mid s) \qquad \text{for all } a \in \mathcal{A}.
 $$ (eq:v-q-exact-boltzmann)
 
-This holds exactly for every action $a$, not just in expectation. There is no sampling error. The advantage $q^*(s,a) - v^*(s)$ is encoded in the log-probability: suboptimal actions have low $q^*(s,a)$ but also large $-\alpha\log\pi^*(a|s)$ (low probability means large negative log-probability), and these terms balance exactly to give $v^*(s)$.
-
-Now take a trajectory segment $(s_0, a_0, s_1, a_1, \ldots, s_d)$ where each transition follows the deterministic dynamics $s_{t+1} = f(s_t, a_t)$. Start with $q^*(s_0, a_0) = r_0 + \gamma v^*(s_1)$ and use equation {eq}`eq:v-q-exact-boltzmann` to substitute $v^*(s_1) = q^*(s_1,a_1) - \alpha\log\pi^*(a_1|s_1)$ exactly:
-
-$$
-q^*(s_0, a_0) = r_0 + \gamma[q^*(s_1,a_1) - \alpha\log\pi^*(a_1|s_1)]
-$$
-
-Substitute $q^*(s_1,a_1) = r_1 + \gamma v^*(s_2)$:
+Low-value actions carry a correspondingly large $-\alpha \log \pi^*(a \mid s)$
+term that balances $q^*(s, a)$ exactly. Under **deterministic dynamics**
+$s_{t+1} = f(s_t, a_t)$, we also have $q^*(s_t, a_t) = r_t + \gamma v^*(s_{t+1})$
+with no next-state expectation. Substituting these two identities along any
+$d$-step trajectory segment $(s_0, a_0, r_0, \ldots, s_d)$ telescopes cleanly:
 
 $$
-q^*(s_0, a_0) = r_0 + \gamma r_1 - \gamma\alpha\log\pi^*(a_1|s_1) + \gamma^2 v^*(s_2)
-$$
-
-Continue this telescoping for $d$ steps. Each substitution is exact:
-
-$$
-q^*(s_0, a_0) = \sum_{t=0}^{d-1} \gamma^t r_t - \alpha \sum_{t=1}^{d-1} \gamma^t \log\pi^*(a_t|s_t) + \gamma^d v^*(s_d)
-$$
-
-Apply equation {eq}`eq:v-q-exact-boltzmann` once more to get $v^*(s_0) = q^*(s_0,a_0) - \alpha\log\pi^*(a_0|s_0)$:
-
-$$
-v^*(s_0) = \sum_{t=0}^{d-1} \gamma^t [r_t - \alpha\log\pi^*(a_t|s_t)] + \gamma^d v^*(s_d)
+v^*(s_0) = \sum_{t=0}^{d-1} \gamma^t \big[r_t - \alpha \log \pi^*(a_t \mid s_t)\big] + \gamma^d v^*(s_d).
 $$ (eq:path-consistency-exact)
 
-Rearranging gives the **path consistency residual**:
+Moving all terms to one side defines the **path consistency residual**:
 
 $$
-R(s_0:s_d; \pi^*, v^*) = v^*(s_0) - \gamma^d v^*(s_d) - \sum_{t=0}^{d-1} \gamma^t[r_t - \alpha\log\pi^*(a_t|s_t)] = 0
+R(s_0:s_d; \pi^*, v^*) = v^*(s_0) - \gamma^d v^*(s_d) - \sum_{t=0}^{d-1} \gamma^t \big[r_t - \alpha \log \pi^*(a_t \mid s_t)\big] = 0.
 $$ (eq:path-residual)
 
-The telescoped equation is an exact identity: $R = 0$ for every action sequence, not just in expectation. The behavior policy never appears because the constraint holds as a deterministic identity for any observed $(s_0, a_0, \ldots, s_d)$. This enables off-policy learning without importance sampling.
+Because {eq}`eq:path-residual` holds deterministically for every action
+sequence, off-policy trajectories from a replay buffer require no importance
+weights. Two structural assumptions make this work:
 
-```{prf:remark} Contrasting General Policies and Optimal Boltzmann Policies
-:class: dropdown
+1. **Deterministic dynamics (avoiding double sampling).** PCL minimizes
+   $\mathbb{E}[R^2]$, whereas optimality requires $\mathbb{E}[R] = 0$. Since
+   $\mathbb{E}[R^2] = (\mathbb{E}[R])^2 + \operatorname{Var}(R)$, stochastic
+   transitions bias the minimizer toward shrinking transition variance unless
+   two independent next states are drawn from every $(s, a)$ (Baird's **double
+   sampling problem** {cite:p}`Baird1995`). Deterministic dynamics set
+   $\operatorname{Var}(R) = 0$.
+2. **Entropy regularization (all-action consistency).** Under hard-max,
+   $v^*(s) > q^*(s, a)$ is a strict inequality for suboptimal actions, breaking
+   multi-step telescoping on the first off-policy step. The $-\alpha \log \pi^*$
+   term in {eq}`eq:v-q-exact-boltzmann` turns that inequality into an exact
+   equality for every action.
 
-The distinction between equations {eq}`eq:v-general-policy` and {eq}`eq:v-q-exact-boltzmann` is subtle but crucial.
-
-**For general policies** (equation {eq}`eq:v-general-policy`), the value is an average over actions sampled from the policy. Individual actions give noisy estimates: if we draw $a \sim \pi(\cdot|s)$, then $q^\pi(s,a) - \alpha\log\pi(a|s) = v^\pi(s) + \varepsilon$ where $\varepsilon$ is a zero-mean random variable. We need to average many samples to estimate $v^\pi(s)$ accurately. Multi-step telescoping would accumulate these sampling errors $\varepsilon_0, \varepsilon_1, \ldots, \varepsilon_{d-1}$, producing noisy residuals even at the true solution. Off-policy learning would require importance weights to correct for using actions from a different behavior policy.
-
-**For the optimal entropy-regularized policy** (equation {eq}`eq:v-q-exact-boltzmann`), the Boltzmann structure collapses the expectation to a pointwise identity. The relationship $v^*(s) = q^*(s,a) - \alpha\log\pi^*(a|s)$ holds exactly for every action $a$, optimal or not. A suboptimal action has low $q^*(s,a)$ (low expected return) and low $\pi^*(a|s)$ (low probability), making $-\alpha\log\pi^*(a|s)$ large. These terms balance precisely to give $v^*(s)$. No sampling error exists. The telescoping is exact, producing a residual that equals zero for every action sequence, not just in expectation. Off-policy learning works because the constraint holds as a deterministic identity for any observed path.
-
-This property is unique to soft-max operators. For hard-max, $v^*(s) = \max_a q^*(s,a)$ holds only when $a$ is optimal. Suboptimal actions satisfy $v^*(s) > q^*(s,a)$, an inequality that cannot be used to construct a residual.
-```
-
-### Structural Requirements: Deterministic Dynamics and Entropy Regularization
-
-PCL has two requirements, deterministic dynamics and entropy regularization, and each one removes a specific obstacle.
-
-#### Deterministic Dynamics: Avoiding the Double Sampling Problem
-
-Under stochastic dynamics, the Q-function Bellman equation has an expectation over next states:
-
-$$
-q^*(s,a) = r(s,a) + \gamma \mathbb{E}_{s' \sim p(\cdot|s,a)}[v^*(s')]
-$$
-
-The exact relationship {eq}`eq:v-q-exact-boltzmann` still holds, so we can write the path consistency constraint. But now consider what PCL minimizes: the **squared** residual $\mathbb{E}[R^2]$ where
-
-$$
-R = v_{\boldsymbol{\phi}}(s_0) - \gamma^d v_{\boldsymbol{\phi}}(s_d) - \sum_{t=0}^{d-1} \gamma^t[r_t - \alpha\log\pi_{\boldsymbol{\theta}}(a_t|s_t)]
-$$
-
-At the true optimum $(v^*, \pi^*)$, the constraint is $\mathbb{E}[R] = 0$, which implies $(\mathbb{E}[R])^2 = 0$. But PCL minimizes $\mathbb{E}[R^2]$, and by Jensen's inequality:
-
-$$
-\mathbb{E}[R^2] \geq (\mathbb{E}[R])^2
-$$
-
-with equality only when $R$ has zero variance. Under stochastic dynamics, even at optimality, individual trajectory residuals are random variables with mean zero but positive variance (due to transition noise). Minimizing $\mathbb{E}[R^2]$ to zero would require driving $\text{Var}(R) \to 0$, which is impossible and pushes the solution away from the true optimum.
-
-This is Baird's **double sampling problem** {cite:p}`Baird1995`. To get an unbiased gradient of $(\mathbb{E}[R])^2$, we need:
-
-$$
-\nabla (\mathbb{E}[R])^2 = 2\mathbb{E}[R] \cdot \nabla \mathbb{E}[R] = 2\mathbb{E}[R] \cdot \mathbb{E}[\nabla R]
-$$
-
-This requires two independent samples of the next state from the same $(s,a)$ pair: one for estimating $\mathbb{E}[R]$ and one for $\mathbb{E}[\nabla R]$. With a simulator, this is possible. With real trajectories, it is not.
-
-Under deterministic dynamics, $R$ is deterministic (no transition noise), so $\mathbb{E}[R^2] = (\mathbb{E}[R])^2$ and Jensen's inequality holds with equality. Minimizing the squared residual is equivalent to solving $\mathbb{E}[R] = 0$.
-
-#### Entropy Regularization: Enabling All-Action Consistency
-
-Attempt the same path consistency derivation with the hard-max Bellman operator. Under deterministic dynamics, the Q-function satisfies:
-
-$$
-q^*(s,a) = r(s,a) + \gamma v^*(f(s,a))
-$$
-
-where $v^*(s) = \max_{a'} q^*(s,a')$ and the optimal policy is $\pi^*(s) = \arg\max_a q^*(s,a)$ (deterministic).
-
-Now try to relate $v^*(s)$ to an arbitrary observed action $a$. For the optimal action $a^* \in \arg\max_{a'} q^*(s,a')$, we have:
-
-$$
-v^*(s) = q^*(s,a^*)
-$$
-
-But for a suboptimal action $a \ne a^*$:
-
-$$
-v^*(s) = \max_{a'} q^*(s,a') > q^*(s,a)
-$$
-
-This is an inequality, not an equation. There is no formula expressing $v^*(s)$ in terms of $q^*(s,a)$ for suboptimal actions.
-
-Attempt the multi-step telescoping. Start with $q^*(s_0, a_0) = r_0 + \gamma v^*(s_1)$. To continue, we need to express $v^*(s_1)$ using the observed action $a_1$. But we only have:
-
-$$
-v^*(s_1) \geq q^*(s_1, a_1)
-$$
-
-with equality only if $a_1$ happens to be optimal at $s_1$. We cannot substitute this into the Q-function equation to get an exact telescoping. The derivation breaks at the first step.
-
-Compare this to the soft-max case. The Boltzmann structure gives equation {eq}`eq:v-q-exact-boltzmann`: $v^*(s) = q^*(s,a) - \alpha\log\pi^*(a|s)$ for all actions $a$. The log-probability term compensates exactly for suboptimality: low-probability actions have large $-\alpha\log\pi^*(a|s)$, which adds to the low $q^*(s,a)$ to recover $v^*(s)$. This enables exact substitution at every step:
-
-$$
-v^*(s_1) = q^*(s_1, a_1) - \alpha\log\pi^*(a_1|s_1) \quad \text{(exact for any } a_1\text{)}
-$$
-
-The telescoping proceeds without inequalities or restrictions on which actions were chosen. Multi-step hard-max Q-learning lacks theoretical justification for off-policy data because when we observe a trajectory with suboptimal actions, we cannot write an exact path consistency constraint.
-
-Both requirements are structural:
-
-| **Requirement** | **Addresses** |
-|:----------------|:--------------|
-| Deterministic dynamics | Double sampling bias: ensures $\mathbb{E}[R^2] = (\mathbb{E}[R])^2$ |
-| Entropy regularization | All-action consistency (equation {eq}`eq:v-q-exact-boltzmann`) |
-
-Without deterministic dynamics, residual minimization is biased. Without entropy regularization, the constraint holds only for optimal actions.
-
-### The Learning Objective
-
-Equation {eq}`eq:path-residual` provides a constraint that the optimal $(v^*, \pi^*)$ must satisfy: the residual equals zero for every observed path. For parametric approximations $(v_{\boldsymbol{\phi}}, \pi_{\boldsymbol{\theta}})$ that are not yet optimal, the residual is nonzero:
-
-$$
-R(s_0:s_d; \boldsymbol{\theta}, \boldsymbol{\phi}) = v_{\boldsymbol{\phi}}(s_0) - \gamma^d v_{\boldsymbol{\phi}}(s_d) - \sum_{t=0}^{d-1} \gamma^t[r_t - \alpha \log \pi_{\boldsymbol{\theta}}(a_t|s_t)]
-$$
-
-PCL minimizes the squared residual over observed path segments:
-
-$$
-\min_{\boldsymbol{\theta}, \boldsymbol{\phi}} \sum_{\text{segments}} \frac{1}{2} R(s_i:s_{i+d}; \boldsymbol{\theta}, \boldsymbol{\phi})^2
-$$
-
-This is Bellman residual minimization, the least-squares condition of the [chapter on parametric value functions](weighted-residual-methods.md). SAC computes targets $y_i$ and fits to them (successive approximation). PCL directly minimizes the residual without computing targets or performing a separate fitting step.
-
-Gradient descent gives:
-
-$$
-\begin{align}
-\boldsymbol{\theta}_{k+1} &= \boldsymbol{\theta}_k + \eta_\pi \sum_i R_i \cdot \alpha \sum_{t=0}^{d-1} \gamma^t \nabla_{\boldsymbol{\theta}} \log \pi_{\boldsymbol{\theta}_k}(a_{i+t}|s_{i+t}) \\
-\boldsymbol{\phi}_{k+1} &= \boldsymbol{\phi}_k - \eta_v \sum_i R_i \left[\nabla_{\boldsymbol{\phi}} v_{\boldsymbol{\phi}_k}(s_i) - \gamma^d \nabla_{\boldsymbol{\phi}} v_{\boldsymbol{\phi}_k}(s_{i+d})\right]
-\end{align}
-$$
-
-where $R_i = R(s_i:s_{i+d}; \boldsymbol{\theta}_k, \boldsymbol{\phi}_k)$. Large residuals drive larger updates.
+With parametric approximations $(v_{\boldsymbol{\theta}}, \pi_{\boldsymbol{w}})$,
+PCL minimizes $\frac{1}{2}\sum_i R_i^2$ directly by gradient descent.
 
 ```{prf:algorithm} Path Consistency Learning (PCL)
 :label: pcl
 
-**Input:** MDP with deterministic dynamics $s_{t+1} = f(s_t, a_t)$, policy $\pi_{\boldsymbol{\theta}}$, value function $v_{\boldsymbol{\phi}}$, entropy weight $\alpha$, path length $d$, learning rates $\eta_\pi, \eta_v$, replay buffer capacity $B$
+**Input:** Deterministic MDP $s_{t+1} = f(s_t, a_t)$, value $v_{\boldsymbol{\theta}}$, policy $\pi_{\boldsymbol{w}}$, entropy weight $\alpha$, path length $d$, learning rates $\eta_v, \eta_\pi$, buffer capacity $B$
 
-**Output:** Policy parameters $\boldsymbol{\theta}$, value parameters $\boldsymbol{\phi}$
+**Output:** Value parameters $\boldsymbol{\theta}_k$, policy parameters $\boldsymbol{w}_k$
 
-1. Initialize $\boldsymbol{\theta}_0$, $\boldsymbol{\phi}_0$
-2. Initialize replay buffer $\mathcal{R}$ with capacity $B$
-3. $k \leftarrow 0$
-4. **while** training **do**
-    1. Sample trajectory $\tau = (s_0, a_0, r_0, \ldots, s_T)$ from $\pi_{\boldsymbol{\theta}_k}$ and store in $\mathcal{R}$
-    2. Sample trajectory $\tau'$ from $\mathcal{R}$
-    3. **for** each $d$-step segment in $\tau'$ **do**
-        1. Compute residual: $R_i \leftarrow v_{\boldsymbol{\phi}_k}(s_i) - \gamma^d v_{\boldsymbol{\phi}_k}(s_{i+d}) - \sum_{t=0}^{d-1} \gamma^t[r_{i+t} - \alpha \log \pi_{\boldsymbol{\theta}_k}(a_{i+t}|s_{i+t})]$
-        2. Update policy: $\boldsymbol{\theta}_{k+1} \leftarrow \boldsymbol{\theta}_k + \eta_\pi \alpha R_i \sum_{t=0}^{d-1} \gamma^t \nabla_{\boldsymbol{\theta}} \log \pi_{\boldsymbol{\theta}_k}(a_{i+t}|s_{i+t})$
-        3. Update value: $\boldsymbol{\phi}_{k+1} \leftarrow \boldsymbol{\phi}_k - \eta_v R_i\left[\nabla_{\boldsymbol{\phi}} v_{\boldsymbol{\phi}_k}(s_i) - \gamma^d \nabla_{\boldsymbol{\phi}} v_{\boldsymbol{\phi}_k}(s_{i+d})\right]$
-    4. Remove oldest trajectories if $|\mathcal{R}| > B$
-    5. $k \leftarrow k + 1$
-5. **return** $\boldsymbol{\theta}_k$, $\boldsymbol{\phi}_k$
+1. Initialize $\boldsymbol{\theta}_0, \boldsymbol{w}_0$ and replay buffer $\mathcal{B}$ of capacity $B$; $k \leftarrow 0$
+2. **while** training **do**
+    1. Roll out trajectory $\tau$ with $\pi_{\boldsymbol{w}_k}$, store in $\mathcal{B}$, and sample trajectory $\tau'$ from $\mathcal{B}$
+    2. **for** each $d$-step segment $(s_i, a_i, r_i, \ldots, s_{i+d})$ in $\tau'$ **do**
+        1. $R_i \leftarrow v_{\boldsymbol{\theta}_k}(s_i) - \gamma^d v_{\boldsymbol{\theta}_k}(s_{i+d}) - \sum_{t=0}^{d-1} \gamma^t \big[r_{i+t} - \alpha \log \pi_{\boldsymbol{w}_k}(a_{i+t} \mid s_{i+t})\big]$
+        2. $\boldsymbol{\theta}_{k+1} \leftarrow \boldsymbol{\theta}_k - \eta_v R_i \big[\nabla_{\boldsymbol{\theta}} v_{\boldsymbol{\theta}_k}(s_i) - \gamma^d \nabla_{\boldsymbol{\theta}} v_{\boldsymbol{\theta}_k}(s_{i+d})\big]$
+        3. $\boldsymbol{w}_{k+1} \leftarrow \boldsymbol{w}_k + \eta_\pi \alpha R_i \sum_{t=0}^{d-1} \gamma^t \nabla_{\boldsymbol{w}} \log \pi_{\boldsymbol{w}_k}(a_{i+t} \mid s_{i+t})$
+    3. $k \leftarrow k + 1$
+3. **return** $\boldsymbol{\theta}_k, \boldsymbol{w}_k$
 ```
 
-The algorithm collects trajectories from the current policy and stores them in a replay buffer. At each iteration, it samples a trajectory (possibly old) and performs gradient descent on the path residual for all $d$-step segments. The replay buffer enables off-policy learning: trajectories from old policies, expert demonstrations, or exploratory behavior all provide valid training signals.
-
-### Unified Parameterization: Single Q-Network
-
-{prf:ref}`pcl` uses separate networks for policy and value. But we can use a single Q-network $q_{\boldsymbol{\theta}}(s,a)$ and derive both:
-
-$$
-v_{\boldsymbol{\theta}}(s) = \alpha \log \sum_{a} \exp(q_{\boldsymbol{\theta}}(s,a)/\alpha), \qquad \pi_{\boldsymbol{\theta}}(a|s) = \frac{\exp(q_{\boldsymbol{\theta}}(s,a)/\alpha)}{\sum_{a'} \exp(q_{\boldsymbol{\theta}}(s,a')/\alpha)}
-$$
-
-The path residual becomes:
-
-$$
-R(s_i:s_{i+d}; \boldsymbol{\theta}) = v_{\boldsymbol{\theta}}(s_i) - \gamma^d v_{\boldsymbol{\theta}}(s_{i+d}) - \sum_{t=0}^{d-1} \gamma^t[r_{i+t} - \alpha \log \pi_{\boldsymbol{\theta}}(a_{i+t}|s_{i+t})]
-$$
-
-and the gradient combines both value and policy contributions through the same parameters. With this parameterization there is no separate actor and critic: one Q-network serves both roles.
-
-### Connection to Existing Methods
-
-**Single-step case ($d=1$)**: The path residual becomes $R(s:s'; \boldsymbol{\theta}, \boldsymbol{\phi}) = v_{\boldsymbol{\phi}}(s) - \gamma v_{\boldsymbol{\phi}}(s') - r + \alpha\log\pi_{\boldsymbol{\theta}}(a|s)$. For unified parameterization where $v_{\boldsymbol{\theta}}(s) = q_{\boldsymbol{\theta}}(s,a) - \alpha\log\pi_{\boldsymbol{\theta}}(a|s)$ exactly, this becomes $R = q_{\boldsymbol{\theta}}(s,a) - r - \gamma v_{\boldsymbol{\theta}}(s')$, the soft Bellman residual. Minimizing $\sum_i R_i^2$ is equivalent to soft Q-learning, though SAC solves this via successive approximation (compute targets, fit) rather than direct residual minimization.
-
-**No entropy ($\alpha \to 0$)**: The residual becomes $R = v(s_i) - \gamma^d v(s_{i+d}) - \sum_t \gamma^t r_t$, the negative $d$-step advantage. But unlike A2C/A3C where $v$ tracks the current policy's value, PCL's value converges to $v^*$ because the residual couples policy and value through the optimality condition.
-
-**Multi-step with hard-max**: No analog exists. The hard-max Bellman operator $\max_a q(s,a)$ does not have an exact pointwise relationship like equation {eq}`eq:v-q-exact-boltzmann`. Multi-step telescoping would accumulate errors from the max operator, making the constraint valid only in expectation under the optimal policy. The soft-max structure enables exact off-policy path consistency.
-
-### PCL vs SAC: Residual Minimization vs Successive Approximation
-
-Both methods solve entropy-regularized MDPs, with different solution strategies:
+For finite actions, a single Q-network $q(s, a; \boldsymbol{\theta})$ can unify
+both networks via $v_{\boldsymbol{\theta}}(s) = \alpha \log \sum_a \exp(q/\alpha)$
+and $\pi_{\boldsymbol{\theta}}(a \mid s) = \exp((q - v_{\boldsymbol{\theta}})/\alpha)$;
+at $d = 1$, $R$ becomes the one-step soft Bellman residual.
 
 | **Aspect** | **SAC** | **PCL** |
 |:-----------|:--------|:--------|
-| **Solution method** | Successive approximation: compute targets $y_i$, fit $q$ to targets | Residual minimization: minimize $\sum_i R_i^2$ directly |
-| **Update structure** | Target computation + regression step | Single gradient step on squared residual |
-| **Target networks** | Required (mark outer-iteration boundaries) | None (residual constraint, not target fitting) |
-| **Temporal horizon** | Single-step TD: $y = r + \gamma V(s')$ | Multi-step paths: accumulate over $d$ steps |
-| **Off-policy handling** | Replay buffer with single-sample bias | No importance sampling (works for any trajectory) |
-| **Dynamics requirement** | General stochastic transitions | **Deterministic** transitions $s' = f(s,a)$ |
-| **Architecture** | Twin Q-networks + policy network | Single Q-network (unified parameterization) |
+| Solution strategy | Successive approximation (fit to targets) | Bellman residual minimization ($\min \sum R_i^2$) |
+| Target networks | Required (EMA) | None |
+| Horizon | One-step backup | Multi-step paths ($d \ge 1$) |
+| Off-policy data | Replay buffer (one-step) | Any trajectory, no importance weights |
+| Dynamics | General stochastic MDPs | Deterministic transitions $s' = f(s, a)$ |
 
-PCL requires deterministic dynamics. It gains multi-step telescoping and off-policy learning without importance weights, but only for deterministic systems (robotic manipulation, many control tasks). SAC works for general stochastic MDPs.
+## Connections: Online Sampling and First-Order Methods
 
-### PCL as Amortization
+**Model Predictive Path Integral Control (MPPI).** The Boltzmann form of SAC
+resembles the tilted trajectory distribution of
+[MPPI](model-predictive-path-integral-control.md#sec-mppi)
+{cite:p}`Williams2017InformationTheoretic`, but MPPI regularizes finite-horizon
+control sequences relative to a reference law (matching an uncontrolled
+diffusion in [continuous-time path-integral
+control](path-integral-stochastic-control.md#sec-path-integral-control)) rather
+than solving a state-conditional soft Bellman equation. Computationally, they
+sit at opposite ends of amortization: an actor pays compute offline for a fast
+forward pass, whereas MPPI spends $KHL$ model rollouts online and adapts
+immediately to new objectives.
 
-PCL amortizes at a different level than DDPG/TD3/SAC. Those methods amortize the action maximization: learn a policy network that outputs $\arg\max_a q(s,a)$ directly. PCL amortizes the solution of the Bellman equation itself. Instead of repeatedly applying the Bellman operator (which requires $\int_{\mathcal{A}} \exp(q/\alpha) da$ at every iteration), PCL samples path segments and minimizes their residual. The computational cost of verifying optimality across all states and path lengths is distributed across training through sampled gradient updates.
+| **Aspect** | **Learned actor (DDPG / TD3 / SAC)** | **MPPI** |
+|:-----------|:-------------------------------------|:---------|
+| Online compute | One network forward pass | $KHL$ model rollouts per step |
+| Deployment model | Not required | Rollout model required |
+| Changed objective | Typically requires retraining | Enters the next rollout immediately |
+| Main error sources | Function approximation, estimation | Model error, discretization, proposal, sampling |
 
-## Model Predictive Path Integral Control
-
-The [MPPI development](model-predictive-path-integral-control.md#sec-mppi) constructs
-a distribution over finite control sequences by exponentially tilting a
-reference distribution toward low-cost trajectories. A shifted Gaussian
-proposal makes these trajectories easier to sample. Importance weights then
-correct for the change of proposal, and their weighted perturbations update
-the nominal sequence. The controller applies its first action and shifts the
-remaining sequence to initialize the next optimization.
-
-This calculation shares an exponential form with the policies derived from
-entropy regularization, but the distributions and optimization problems
-require separate definitions. SAC regularizes a state-conditional action
-policy. The information-theoretic MPPI construction regularizes a distribution
-over trajectories relative to a specified reference law
-{cite:p}`Williams2017InformationTheoretic`. In the separate
-[continuous-time path-integral derivation](path-integral-stochastic-control.md#sec-path-integral-control),
-the reference law is generated by an uncontrolled
-diffusion, and the quadratic control cost must match its noise covariance.
-Neither derivation identifies an arbitrary MPPI implementation with SAC or
-PCL's soft Bellman solution.
-
-The Gaussian mean update fits the tilted trajectory distribution by minimizing
-KL divergence from that distribution to the Gaussian family. It need not
-minimize the original expected-cost objective over Gaussian policies. Its
-sampled implementation also has discretization and finite-sampling error.
-The [aircraft example](model-predictive-path-integral-control.md#sec-aircraft-mppi)
-also estimates each candidate's expected cost across possible wind futures.
-For the matched stochastic-control model, the
-[Brownian passage examples](path-integral-stochastic-control.md#sec-brownian-passages)
-compare sampled feedback with analytic and numerical reference solutions.
-
-### Online Optimization and Amortization
-
-An actor network distributes computation across training examples and returns
-an action through a forward pass. MPPI spends model evaluations at the current
-state, with a warm start from the previous plan. A new cost function can be
-used in its next optimization, although finite computation and a poor proposal
-can still prevent a useful update.
-
-The computational comparison separates where effort is spent from the errors
-that remain:
-
-| Aspect | Learned actor | MPPI |
-|:--|:--|:--|
-| Action selection | Policy-network evaluation | Repeated batches of model rollouts |
-| Reuse across decisions | Trained parameters | Shifted nominal control sequence |
-| Model use at deployment | Often unnecessary | A rollout model is required |
-| Approximation sources | Policy and value approximation, estimation, optimization | Model error, discretization, restricted proposal, finite sampling |
-| Changed objective | Usually requires further training | Enters subsequent rollout costs |
-
-For a deterministic rollout model, one MPPI iteration with $K$ sequences and
-$H$ time steps uses $KH$ transition evaluations. Estimating each sequence's
-expected cost across $L$ disturbance scenarios increases that count to $KHL$.
-These evaluations can be batched across sequences and scenarios, while each
-trajectory still advances through time. The practical choice depends on model
-cost, available parallel computation, and the accuracy required at each
-decision.
-
-## An Alternative: Euler Equation Methods
-
-The methods developed in this chapter all parameterize policies, but they remain rooted in the Bellman equation. NFQCA, DDPG, TD3, and SAC learn Q-functions through successive approximation, then derive policies by maximizing these Q-functions. PCL minimizes a path residual derived from the soft Bellman equation. The policy serves as an amortized optimizer for a value-based objective.
-
-There is a different approach, developed in computational economics {cite:p}`Judd1992,Rust1996,ndp`, that also parameterizes policies but solves an entirely different functional equation. Consider a control problem with continuous states and actions, deterministic dynamics $s' = f(s,a)$, and differentiable reward $r(s,a)$. The optimal action $\pi^*(s)$ satisfies the first-order condition:
-
-$$
-\frac{\partial r(s,a)}{\partial a}\Big|_{a=\pi^*(s)}
-+
-\gamma\, \frac{\partial v^*(s')}{\partial s'}\Big|_{s'=f(s,\pi^*(s))}\,
-\frac{\partial f(s,a)}{\partial a}\Big|_{a=\pi^*(s)}
-=
-0.
-$$
-
-This Euler equation expresses optimality through derivatives rather than through the max operator. For problems with special structure (the Euler class, where dynamics are affine in the controlled state), envelope theorems eliminate $v^*$ entirely, yielding a closed functional equation $\mathcal{E}(\pi)(s) = 0$ in the policy alone.
-
-With a parameterized policy $\pi_{\boldsymbol{\theta}}(s)$, we can discretize via collocation or Galerkin projection:
-
-$$
-G(\boldsymbol{\theta}) := \begin{bmatrix}
-\mathcal{E}(\pi_{\boldsymbol{\theta}})(s_1) \\
-\vdots \\
-\mathcal{E}(\pi_{\boldsymbol{\theta}})(s_N)
-\end{bmatrix} = 0.
-$$
-
-This is root-finding, not fixed-point iteration. Newton-type methods replace the successive approximation of fitted Q-iteration. The Euler operator is not a contraction, so convergence guarantees are problem-dependent.
-
-What does this mean for reinforcement learning? The Euler approach shares the amortization idea: learn a policy network that directly outputs actions. But the training objective comes from first-order optimality conditions rather than from Bellman residuals or Q-function maximization. Whether Euler-style objectives give useful training signals for actor-critic methods, and whether first-order conditions help when the dynamics are known or learned, are open questions; the two traditions have had little contact.
+**Euler equation methods.** Computational economics
+{cite:p}`Judd1992,Rust1996,ndp` offers a third route for smooth deterministic
+control $s' = f(s, a)$: parameterize $\pi_{\boldsymbol{w}}(s)$ and solve the
+first-order optimality condition
+$\partial_a r(s, a) + \gamma\,\partial_{s'} v^*(s')\,\partial_a f(s, a) = 0$
+at $a = \pi^*(s)$ (using envelope theorems to eliminate $v^*$ in affine-dynamics
+problems) by collocation and Newton root-finding rather than Bellman fixed-point
+iteration.
 
 ## Summary
 
-SAC converts the soft value integral into an expectation under a learned
-stochastic policy. PCL instead minimizes a multi-step consistency residual, and
-MPPI updates a finite-horizon trajectory distribution at each decision. The Euler approach supplies a further alternative: solve a
-first-order policy equation rather than a Bellman fixed point.
+SAC and PCL bypass the continuous log-partition integral of entropy-regularized
+DP from two directions: SAC fits twin EMA critics to soft targets and trains a
+reparameterized stochastic actor by KL projection, while PCL minimizes a
+multi-step path consistency residual directly under deterministic dynamics.
+[Policy Gradients and Actor-Critic](policy-gradients.md) drops Bellman
+optimality as the policy objective and differentiates expected return directly
+using trajectory likelihood ratios.
 
-MPPI avoids a persistent actor approximation by performing online sampling
-and optimization. Its exponential weights resemble those of entropy-regularized
-policies, but its reference distribution, horizon, and sampling assumptions
-define a different optimization problem. Finite computation and model error
-remain in either approach.
+## Exercises
 
-All of these objectives retain an optimality equation derived from a value or
-path-consistency relation. Can expected return be differentiated directly
-without first treating a Bellman equation as the training objective? [Policy
-gradients and actor-critic methods](policy-gradients.md) use the trajectory
-score and bring value functions back as variance-reducing critics.
-
-## Self-checks
-
-:::{exercise} Compute trade-off
+:::{exercise} Online optimization versus amortization
 :label: ex-amortization-check-2
 
-Contrast MPPI and an actor network in terms of online computation and approximation error.
+Contrast MPPI and a learned actor network in terms of online computation,
+model requirements, and approximation error.
 :::
 
 :::{solution} ex-amortization-check-2
 :class: dropdown
 
-MPPI spends many model rollouts at every decision and avoids a persistent
-actor approximation, but retains model, discretization, proposal, and
-finite-sampling errors. An actor is cheap online but can introduce error
-because its parameters only approximate the desired decision rule. A
-warm-started MPPI sequence and a trained actor reuse computation in different
-ways.
+MPPI spends $KHL$ model rollouts per decision and needs a deployment model,
+avoiding persistent actor approximation error at the cost of model,
+discretization, proposal, and sampling errors. An actor needs one forward pass
+and no model online, but carries critic/actor approximation error and must be
+retrained when the objective changes.
+:::
+
+:::{exercise} Why SAC ignores the partition function
+:label: ex-rpl-sac-kl
+
+Expand
+$D_{\text{KL}}\big(\pi_{\boldsymbol{w}}(\cdot \mid s) \,\|\, \exp(q(s, \cdot; \boldsymbol{\theta}) / \alpha) / Z_{\boldsymbol{\theta}}(s)\big)$
+to derive {eq}`eq:sac-actor-obj`, and explain why $Z_{\boldsymbol{\theta}}(s)$
+drops out of the actor gradient.
+:::
+
+:::{solution} ex-rpl-sac-kl
+:class: dropdown
+
+Scaling the KL divergence by $\alpha$ gives
+$\mathbb{E}_{a \sim \pi_{\boldsymbol{w}}}[\alpha \log \pi_{\boldsymbol{w}}(a \mid s) - q(s, a; \boldsymbol{\theta})] + \alpha \log Z_{\boldsymbol{\theta}}(s)$.
+Since $Z_{\boldsymbol{\theta}}(s)$ does not depend on $\boldsymbol{w}$, its
+gradient with respect to $\boldsymbol{w}$ is zero.
+:::
+
+:::{exercise} Exact path consistency on a suboptimal action
+:label: ex-rpl-pcl-check
+
+For a deterministic state $s_0$ with $\alpha = 1$, $q^*(s_0, 0) = 2$, and
+$q^*(s_0, 1) = 0$: compute $v^*(s_0)$ and $\pi^*(\cdot \mid s_0)$, verify
+$q^*(s_0, a) - \alpha \log \pi^*(a \mid s_0) = v^*(s_0)$ for *both* actions,
+and explain why hard-max ($\alpha = 0$) fails on $a = 1$.
+:::
+
+:::{solution} ex-rpl-pcl-check
+:class: dropdown
+
+$v^*(s_0) = \log(e^2 + 1) \approx 2.1269$, with $\pi^*(0 \mid s_0) = e^2/(e^2+1)$
+and $\pi^*(1 \mid s_0) = 1/(e^2+1)$. Plugging either action into
+$q^*(s_0, a) - \log \pi^*(a \mid s_0)$ gives $\log(e^2 + 1) = v^*(s_0)$. Under
+hard-max, $v^*(s_0) = 2 > 0 = q^*(s_0, 1)$, leaving an inequality.
+:::
+
+:::{exercise} Double sampling under stochastic transitions
+:label: ex-rpl-double-sampling
+
+Suppose $(s, a)$ has zero reward, $\gamma = 1$, and transitions equally to
+$s'_1$ or $s'_2$. Show why minimizing $\mathbb{E}[(v(s) - v(s'))^2]$ jointly
+over $(v(s), v(s'_1), v(s'_2))$ biases the solution when $v(s'_1) \neq v(s'_2)$,
+and why deterministic transitions remove the bias.
+:::
+
+:::{solution} ex-rpl-double-sampling
+:class: dropdown
+
+$\mathbb{E}[(v(s) - v(s'))^2] = (v(s) - \mathbb{E}[v(s')])^2 + \operatorname{Var}(v(s'))$.
+Optimizing $v(s'_1)$ and $v(s'_2)$ jointly pulls them toward each other to
+reduce $\operatorname{Var}(v(s'))$, biasing the solution away from the Bellman
+fixed point. Deterministic transitions set $\operatorname{Var}(v(s')) = 0$.
 :::

@@ -10,261 +10,155 @@ kernelspec:
   language: python
   name: python3
 ---
+
 # Gradient Estimation for Stochastic Objectives
 
-The previous chapter differentiated a deterministic actor through a learned
-critic. Stochastic policies and stochastic objectives add a sampled variable
-between the parameters and the outcome. How can the derivative of an
-expectation be estimated from those samples?
+The [previous chapter](amortized-action-optimization.md) differentiated a
+deterministic actor through a critic. Stochastic policies and expected-return
+objectives introduce a sampled variable whose distribution depends on the
+parameters $\theta$. Two constructions estimate the gradient of such an
+expectation without bias: a **change of measure** (the likelihood-ratio or
+score-function estimator) and a **change of variables** (the reparameterization
+or pathwise estimator). The next two chapters apply both: reparameterization
+powers soft actor-critic and stochastic value gradients, while likelihood
+ratios power REINFORCE and PPO.
 
-Two constructions answer the question. Score-function estimators differentiate
-the log density of the sample, while reparameterization differentiates a
-sampled outcome written as a function of parameter-free noise.
+::::{admonition} Learning Goals
+:class: note
 
-## Learning Goals
+After completing this chapter, you should be able to:
+- Explain why differentiating a Monte Carlo average directly is biased when the sampling distribution depends on $\theta$
+- Derive the likelihood-ratio (score-function) and reparameterization gradient estimators
+- Identify the differentiability, support, and variance trade-offs that govern when to use each estimator
 
-After reading this chapter, you should be able to:
+**Prerequisites:** probability densities, the change-of-variables rule, and Monte Carlo estimation ([Fitted Value Methods](monte-carlo-bellman-estimation.md)).
+::::
 
-- derive score-function and reparameterization estimators for a stochastic
-  objective;
-- identify the assumptions that make each estimator unbiased;
-- compare estimator bias and variance in a controlled numerical experiment.
+## The Derivative of an Expectation
 
-## Prerequisites
-
-The chapter assumes familiarity with expectations, probability densities, and
-multivariate differentiation. [Fitted Value
-Methods](monte-carlo-bellman-estimation.md) reviews sample averages and their
-variance.
-
-## Derivative Estimation for Stochastic Optimization
-
-When an objective averages over a parameter-dependent distribution, can its
-gradient be moved inside the expectation without differentiating the sampling
-operation directly?
-
-Consider optimizing an objective that involves an expectation:
+Consider optimizing an expected objective
 
 $$
-J(\theta) = \mathbb{E}_{x \sim p(x;\theta)}[f(x,\theta)]
+J(\theta) = \mathbb{E}_{x \sim p(x; \theta)}[f(x, \theta)] = \int f(x, \theta) p(x; \theta) \, dx.
 $$
 
-For concreteness, consider a simple example where $x \sim \mathcal{N}(\theta,1)$ and $f(x,\theta) = x^2\theta$. The derivative we seek is:
+Differentiating the sample average $\frac{1}{N}\sum_{i=1}^N f(x_i, \theta)$
+directly gives $\hat{g}_{\text{naive}}(\theta) = \frac{1}{N}\sum_{i=1}^N
+\partial_\theta f(x_i, \theta)$, which is biased because it ignores the
+dependence of the samples on $\theta$. By the product rule,
 
 $$
-\frac{d}{d\theta}J(\theta) = \frac{d}{d\theta}\int x^2\theta p(x;\theta)dx
-$$
+\frac{d}{d\theta}J(\theta)
+= \int \frac{\partial f(x, \theta)}{\partial \theta} p(x; \theta)\, dx
+  + \int f(x, \theta) \frac{\partial p(x; \theta)}{\partial \theta}\, dx.
+$$ (eq:stoch-grad-product)
 
-While we can compute this exactly for the Gaussian example, this is often impossible for more general problems. We might then be tempted to approximate our objective using samples:
+The first integral is an expectation under $p(x; \theta)$; the second is not,
+because $\partial_\theta p$ is not a density. We convert the second term into
+an expectation by either a change of measure or a change of variables.
 
-$$
-J(\theta) \approx \frac{1}{N}\sum_{i=1}^N f(x_i,\theta), \quad x_i \sim p(x;\theta)
-$$
+## The Likelihood Ratio Method
 
-Then differentiate this approximation:
-
-$$
-\frac{d}{d\theta}J(\theta) \approx \frac{1}{N}\sum_{i=1}^N \frac{\partial}{\partial \theta}f(x_i,\theta)
-$$
-
-However, this naive approach ignores that the samples themselves depend on $\theta$. The correct derivative requires the product rule:
-
-$$
-\frac{d}{d\theta}J(\theta) = \int \frac{\partial}{\partial \theta}[f(x,\theta)p(x;\theta)]dx = \int \left[\frac{\partial f}{\partial \theta}p(x;\theta) + f(x,\theta)\frac{\partial p(x;\theta)}{\partial \theta}\right]dx
-$$
-
-While the first term could be numerically integrated using Monte Carlo, the second one cannot, as it is not in the form of an expectation. 
-
-There are two main ways to transform our objective so that the Monte Carlo estimator for the objective can be differentiated directly while ensuring that the resulting derivative is unbiased: a change of measure, or a change of variables. 
-
-### The Likelihood Ratio Method
-
-One solution comes from rewriting our objective using a proposal distribution $q(x)$ that does not depend on $\theta$:
+Introduce a fixed proposal distribution $q(x)$ covering the support of
+$p(x; \theta)$, with **likelihood ratio** $\rho(x; q, \theta) \equiv
+p(x; \theta) / q(x)$. Rewriting $J(\theta) = \mathbb{E}_{x \sim q}[f(x, \theta)
+\rho(x; q, \theta)]$ removes $\theta$ from the sampling measure, so
+differentiating inside the expectation gives
 
 $$
-J(\theta) = \int f(x,\theta)\frac{p(x;\theta)}{q(x)}q(x)dx = \mathbb{E}_{x \sim q(x)}\left[f(x,\theta)\frac{p(x;\theta)}{q(x)}\right]
-$$
+\frac{d}{d\theta}J(\theta)
+= \mathbb{E}_{x \sim q}\left[
+  f(x, \theta)\,\rho(x; q, \theta)\,\frac{\partial \log p(x; \theta)}{\partial \theta}
+  + \rho(x; q, \theta)\,\frac{\partial f(x, \theta)}{\partial \theta}
+\right],
+$$ (eq:likelihood-ratio-general)
 
-Define the likelihood ratio $\rho(x, q, \theta) \equiv \frac{p(x;\theta)}{q(x)}$, where we treat $q$ as a separate argument. The objective becomes:
-
-$$
-J(\theta) = \mathbb{E}_{x \sim q(x)}[f(x,\theta)\rho(x, q, \theta)]
-$$
-
-When we differentiate $J$, we take the partial derivative with respect to $\theta$ while holding $q$ fixed (since $q$ does not depend on $\theta$):
-
-$$
-\frac{d}{d\theta}J(\theta) = \mathbb{E}_{x \sim q(x)}\left[f(x,\theta)\frac{\partial \rho}{\partial \theta}(x, q, \theta) + \rho(x, q, \theta)\frac{\partial f}{\partial \theta}(x,\theta)\right]
-$$
-
-The partial derivative of $\rho$ with respect to $\theta$ (treating $q$ as fixed) is:
+using $\partial_\theta \rho = \frac{1}{q}\partial_\theta p = \rho\,\partial_\theta \log p$.
+Keeping $q \neq p(\cdot;\theta)$ enables off-policy reuse (the basis of PPO in
+[Policy Gradients and Actor-Critic](policy-gradients.md)). Setting the fixed
+proposal to $q(x) = p(x; \theta_0)$ and evaluating at $\theta = \theta_0$ sets
+$\rho = 1$; dropping the arbitrary subscript gives the **score-function
+estimator**:
 
 $$
-\frac{\partial \rho}{\partial \theta}(x, q, \theta) = \frac{1}{q(x)}\frac{\partial p(x;\theta)}{\partial \theta} = \rho(x, q, \theta)\frac{\partial \log p(x;\theta)}{\partial \theta}
-$$
+\frac{d}{d\theta}J(\theta)
+= \mathbb{E}_{x \sim p(x; \theta)}\left[
+  f(x, \theta)\,\frac{\partial \log p(x; \theta)}{\partial \theta}
+  + \frac{\partial f(x, \theta)}{\partial \theta}
+\right].
+$$ (eq:score-function-estimator)
 
-Now fix any reference parameter $\theta_0$ and choose the proposal distribution $q(x) = p(x;\theta_0)$. This is a *fixed* distribution that does not change as $\theta$ varies. We simply evaluate the family $p(x;\cdot)$ at the specific point $\theta_0$. With this choice, evaluating the gradient at $\theta = \theta_0$ gives $\rho(x, q, \theta_0) = p(x;\theta_0)/p(x;\theta_0) = 1$. The gradient formula becomes:
+When $f(x)$ does not depend explicitly on $\theta$, {eq}`eq:score-function-estimator`
+never differentiates $f$: it works for discrete variables and black-box
+simulators whenever $\log p(x; \theta)$ is differentiable, at the cost of
+higher variance.
 
-$$
-\frac{d}{d\theta}J(\theta)\Big|_{\theta=\theta_0} = \mathbb{E}_{x \sim p(x;\theta_0)}\left[f(x,\theta_0)\frac{\partial \log p(x;\theta)}{\partial \theta}\Big|_{\theta_0} + \frac{\partial f(x,\theta)}{\partial \theta}\Big|_{\theta_0}\right]
-$$
+## The Reparameterization Trick
 
-Since $\theta_0$ is arbitrary, we can drop the subscript and write the **score function estimator** as:
-
-$$
-\frac{d}{d\theta}J(\theta) = \mathbb{E}_{x \sim p(x;\theta)}\left[f(x,\theta)\frac{\partial \log p(x;\theta)}{\partial \theta} + \frac{\partial f(x,\theta)}{\partial \theta}\right]
-$$
-
-
-### The Reparameterization Trick
-
-An alternative approach eliminates the $\theta$-dependence in the sampling distribution by expressing $x$ through a deterministic transformation of the noise:
+Express $x$ as a deterministic map of parameter-free base noise
+$\epsilon \sim q(\epsilon)$:
 
 $$
-x = g(\epsilon,\theta), \quad \epsilon \sim q(\epsilon)
+x = g(\epsilon, \theta), \qquad \epsilon \sim q(\epsilon).
 $$
 
-Therefore if we want to sample from some target distribution $p(x;\theta)$, we can do so by first sampling from a simple base distribution $q(\epsilon)$ (like a standard normal) and then transforming those samples through a carefully chosen function $g$. If $g(\cdot,\theta)$ is invertible, the change of variables formula tells us how these distributions relate:
+For a Gaussian $\mathcal{N}(\boldsymbol{\mu}, \boldsymbol{\Sigma})$, this is
+$\boldsymbol{x} = \boldsymbol{\mu} + \boldsymbol{\Sigma}^{1/2}\boldsymbol{\epsilon}$
+with $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ (and
+$x = \mu + \sigma\epsilon$ in 1D). Substituting $x = g(\epsilon, \theta)$ moves
+$\theta$ into the integrand, giving the **reparameterization (pathwise)
+estimator**:
 
 $$
-p(x;\theta) = q(g^{-1}(x,\theta))\left|\det\frac{\partial g^{-1}(x,\theta)}{\partial x}\right| = q(\epsilon)\left|\det\frac{\partial g(\epsilon,\theta)}{\partial \epsilon}\right|^{-1}
-$$
+\frac{d}{d\theta}J(\theta)
+= \mathbb{E}_{\epsilon \sim q(\epsilon)}\left[
+  \nabla_x f\big(g(\epsilon, \theta), \theta\big)\,\frac{\partial g(\epsilon, \theta)}{\partial \theta}
+  + \frac{\partial f}{\partial \theta}\big(g(\epsilon, \theta), \theta\big)
+\right].
+$$ (eq:reparam-estimator)
 
+Because {eq}`eq:reparam-estimator` uses the slope $\nabla_x f$, its variance is
+typically much lower than {eq}`eq:score-function-estimator`, but it requires
+both $f$ and $g$ to be differentiable. Discrete variables cannot be
+differentiated directly without a continuous relaxation such as Gumbel-Softmax.
 
-For example, if we want to sample from any multivariate Gaussian distribution with covariance matrix $\Sigma$ and mean $\mu$, it suffices to be able to sample from a standard normal noise and compute the linear transformation:
+```{prf:remark} Gumbel-Softmax and bounded reparameterizations
+:class: dropdown
 
-$$
-x = \mu + \Sigma^{1/2}\epsilon, \quad \epsilon \sim \mathcal{N}(0,I)
-$$
+**Discrete relaxation (Gumbel-Softmax).** A categorical draw with probabilities
+$\{\pi_1, \ldots, \pi_K\}$ equals $\arg\max_j (\log \pi_j + g_j)$ for i.i.d.
+$g_j = -\log(-\log u_j) \sim \text{Gumbel}(0, 1)$, $u_j \sim \text{Uniform}(0,1)$.
+Indeed, conditioned on $g_i = t$, the events $\{g_j < t + \log(\pi_i/\pi_j)\}$
+are independent with product $\prod_{j\neq i}\exp(-e^{-t}\pi_j/\pi_i) = \exp(-e^{-t}(1-\pi_i)/\pi_i)$;
+multiplying by the Gumbel density $\exp(-t - e^{-t})$ and substituting
+$u = e^{-t}/\pi_i$ integrates to $\pi_i \int_0^\infty e^{-u}\,du = \pi_i$.
+Replacing $\arg\max$ by a temperature-$\tau$ softmax yields differentiable
+simplex samples $z_i = \exp((\log\pi_i + g_i)/\tau) / \sum_j \exp((\log\pi_j + g_j)/\tau)$,
+trading low bias ($\tau \to 0$) against smooth gradients (larger $\tau$).
 
-where $\Sigma^{1/2}$ is the matrix square root obtained via Cholesky decomposition. In the univariate case, this transformation is simply: 
+**Bounded variables.** Inverse-CDF maps from $u \sim \text{Uniform}(0, 1)$
+handle bounded intervals: $x = \Phi^{-1}(u\Phi(b) + (1-u)\Phi(a))$ for a
+truncated standard normal on $[a, b]$, and $x = (1 - (1 - u)^{1/\beta})^{1/\alpha}$
+for the Kumaraswamy distribution on $[0, 1]$.
+```
 
-$$
-x = \mu + \sigma \epsilon, \quad \epsilon \sim \mathcal{N}(0,1)
-$$
+| **Property** | **Likelihood ratio (score function)** | **Reparameterization (pathwise)** |
+|:-------------|:--------------------------------------|:----------------------------------|
+| Mechanism | Change of measure ($\rho = p_\theta / q$) | Change of variables ($x = g(\epsilon, \theta)$) |
+| Needs $\nabla_x f$? | No (works for black-box $f$) | Yes |
+| Discrete $x$? | Direct | Only via continuous relaxation (biased) |
+| Typical variance | High (often paired with baselines) | Low |
+| Used next in | REINFORCE, Actor-Critic, PPO | SAC, Stochastic Value Gradients |
 
-where $\sigma = \sqrt{\sigma^2}$ is the standard deviation (square root of the variance).
+## Numerical Comparison
 
+Take $J(\theta) = \mathbb{E}_{x \sim \mathcal{N}(\theta, 1)}[x^2 \theta] =
+\theta(1 + \theta^2)$, whose exact derivative is $J'(\theta) = 1 + 3\theta^2$
+(equal to $4$ at $\theta = 1$). Across 1,000 trials of $N = 1{,}000$ samples:
 
-
-#### Common Examples of Reparameterization
-
-##### The Truncated Normal Distribution
-When we need samples constrained to an interval $[a,b]$, we can use the truncated normal distribution. To sample from it, we transform uniform noise through the inverse cumulative distribution function (CDF) of the standard normal:
-
-$$
-x = \Phi^{-1}(u\Phi(b) + (1-u)\Phi(a)), \quad u \sim \text{Uniform}(0,1)
-$$
-
-Here:
-- $\Phi(z) = \frac{1}{2}\left[1 + \text{erf}\left(\frac{z}{\sqrt{2}}\right)\right]$ is the CDF of the standard normal distribution
-- $\Phi^{-1}$ is its inverse (the quantile function)
-- $\text{erf}(z) = \frac{2}{\sqrt{\pi}}\int_0^z e^{-t^2}dt$ is the error function
-
-The resulting samples follow a normal distribution restricted to $[a,b]$, with the density properly normalized over this interval.
-
-##### The Kumaraswamy Distribution
-When we need samples in the unit interval [0,1], a natural choice might be the Beta distribution. However, its inverse CDF doesn't have a closed form. Instead, we can use the Kumaraswamy distribution as a convenient approximation, which allows for a simple reparameterization:
-
-$$
-x = (1-(1-u^{\alpha})^{1/\beta}), \quad u \sim \text{Uniform}(0,1)
-$$
-
-where:
-- $\alpha, \beta > 0$ are shape parameters that control the distribution
-- $\alpha$ determines the concentration around 0 
-- $\beta$ determines the concentration around 1
-- The distribution is similar to Beta(α,β) but with analytically tractable CDF and inverse CDF
-
-The Kumaraswamy distribution has density:
-
-$$
-f(x; \alpha, \beta) = \alpha\beta x^{\alpha-1}(1-x^{\alpha})^{\beta-1}, \quad x \in [0,1]
-$$
-
-##### The Gumbel-Softmax Distribution 
-
-When sampling from a categorical distribution with probabilities $\{\pi_i\}$, one approach uses $\text{Gumbel}(0,1)$ noise combined with the argmax of log-perturbed probabilities:
-
-$$
-\text{argmax}_i(\log \pi_i + g_i), \quad g_i \sim \text{Gumbel}(0,1)
-$$
-
-This approach, known in machine learning as the Gumbel-Max trick, relies on sampling Gumbel noise from uniform random variables through the transformation $g_i = -\log(-\log(u_i))$ where $u_i \sim \text{Uniform}(0,1)$. To see why this gives us samples from the categorical distribution, consider the probability of selecting category $i$:
-
-$$
-\begin{align*}
-P(\text{argmax}_j(\log \pi_j + g_j) = i) &= P(\log \pi_i + g_i > \log \pi_j + g_j \text{ for all } j \neq i) \\
-&= P(g_i - g_j > \log \pi_j - \log \pi_i \text{ for all } j \neq i)
-\end{align*}
-$$
-
-Since the difference of two Gumbel random variables follows a logistic distribution, $g_i - g_j \sim \text{Logistic}(0,1)$, and these differences are independent for different $j$ (due to the independence of the original Gumbel variables), we can write:
-
-$$
-\begin{align*}
-P(\text{argmax}_j(\log \pi_j + g_j) = i) &= \prod_{j \neq i} P(g_i - g_j > \log \pi_j - \log \pi_i) \\
-&= \prod_{j \neq i} \frac{\pi_i}{\pi_i + \pi_j} = \pi_i
-\end{align*}
-$$
-
-The last equality requires some additional algebra to show, but follows from the fact that these probabilities must sum to 1 over all $i$.
-
-While we have shown that the Gumbel-Max trick gives us exact samples from a categorical distribution, the argmax operation isn't differentiable. For stochastic optimization problems of the form:
-
-$$
-\mathbb{E}_{x \sim p(x;\theta)}[f(x)] = \mathbb{E}_{\epsilon \sim \text{Gumbel}(0,1)}[f(g(\epsilon,\theta))]
-$$
-
-we need $g$ to be differentiable with respect to $\theta$. This leads us to consider a continuous relaxation where we replace the hard argmax with a temperature-controlled softmax:
-
-$$
-z_i = \frac{\exp((\log \pi_i + g_i)/\tau)}{\sum_j \exp((\log \pi_j + g_j)/\tau)}
-$$
-
-As $\tau \to 0$, this approximation approaches the argmax:
-
-$$
-\lim_{\tau \to 0} \frac{\exp(x_i/\tau)}{\sum_j \exp(x_j/\tau)} = \begin{cases} 1 & \text{if } x_i = \max_j x_j \\ 0 & \text{otherwise} \end{cases}
-$$
-
-The resulting distribution over the probability simplex is called the Gumbel-Softmax (or Concrete) distribution. The temperature parameter $\tau$ controls the discreteness of our samples: smaller values give samples closer to one-hot vectors but with less stable gradients, while larger values give smoother gradients but more diffuse samples.
-
-
-### Numerical Analysis of Gradient Estimators
-
-Let us examine the behavior of our three gradient estimators for the stochastic optimization objective: 
-
-$$J(\theta) = \mathbb{E}_{x \sim \mathcal{N}(\theta,1)}[x^2\theta]$$ 
-
-To get an analytical expression for the derivative, first note that we can factor out $\theta$ to obtain $J(\theta) = \theta\mathbb{E}[x^2]$ where $x \sim \mathcal{N}(\theta,1)$. By definition of the variance, we know that $\text{Var}(x) = \mathbb{E}[x^2] - (\mathbb{E}[x])^2$, which we can rearrange to $\mathbb{E}[x^2] = \text{Var}(x) + (\mathbb{E}[x])^2$. Since $x \sim \mathcal{N}(\theta,1)$, we have $\text{Var}(x) = 1$ and $\mathbb{E}[x] = \theta$, therefore $\mathbb{E}[x^2] = 1 + \theta^2$. This gives us:
-
-$$J(\theta) = \theta(1 + \theta^2)$$
-
-Now differentiating with respect to $\theta$ using the product rule yields:
-
-$$\frac{d}{d\theta}J(\theta) = 1 + 3\theta^2$$ 
-
-For concreteness, we fix $\theta = 1.0$ and analyze samples drawn using Monte Carlo estimation with batch size 1000 and 1000 independent trials. Evaluating at $\theta = 1$ gives us $\frac{d}{d\theta}J(\theta)\big|_{\theta=1} = 1 + 3(1)^2 = 4$, which serves as our ground truth against which we compare our estimators:
-
-1.  First, we consider the naive estimator that incorrectly differentiates the Monte Carlo approximation:
-
-    $$\hat{g}_{\text{naive}}(\theta) = \frac{1}{N}\sum_{i=1}^N x_i^2$$
-
-    For $x \sim \mathcal{N}(1,1)$, we have $\mathbb{E}[x^2] = \theta^2 + 1 = 2.0$ and $\mathbb{E}[\hat{g}_{\text{naive}}] = 2.0$. We should therefore expect a bias of about $-2$ in our experiment. 
-
-2. Then we compute the score function estimator:
-
-    $$\hat{g}_{\text{SF}}(\theta) = \frac{1}{N}\sum_{i=1}^N \left[x_i^2\theta(x_i - \theta) + x_i^2\right]$$
-
-    This estimator is unbiased with $\mathbb{E}[\hat{g}_{\text{SF}}] = 4$.
-
-3. Finally, through the reparameterization $x = \theta + \epsilon$ where $\epsilon \sim \mathcal{N}(0,1)$, we obtain:
-
-    $$\hat{g}_{\text{RT}}(\theta) = \frac{1}{N}\sum_{i=1}^N \left[2\theta(\theta + \epsilon_i) + (\theta + \epsilon_i)^2\right]$$
-
-    This estimator is also unbiased with $\mathbb{E}[\hat{g}_{\text{RT}}] = 4$.
-
+- **Naive:** $\frac{1}{N}\sum_i x_i^2$, biased by $-2$ since $\mathbb{E}[x^2] = 2$.
+- **Score function:** $\frac{1}{N}\sum_i [x_i^2\theta(x_i - \theta) + x_i^2]$ (unbiased, higher variance).
+- **Reparameterization ($x_i = \theta + \epsilon_i$):** $\frac{1}{N}\sum_i [2\theta(\theta + \epsilon_i) + (\theta + \epsilon_i)^2]$ (unbiased, lower variance).
 
 ```{code-cell} python
 :tags: [hide-input]
@@ -376,33 +270,68 @@ truth = (
 
 ```
 
-The numerical experiments corroborate our theory. The naive estimator consistently underestimates the true gradient by 2.0, though it maintains a relatively small variance. This systematic bias would make it unsuitable for optimization despite its low variance. The score function estimator corrects this bias but introduces substantial variance. While unbiased, this estimator would require many samples to achieve reliable gradient estimates. Finally, the reparameterization trick achieves a much lower variance while remaining unbiased. While this experiment is for didactic purposes only, it reproduces what is commonly found in practice: that when applicable, the reparameterization estimator tends to perform better than the score function counterpart.
+The naive estimator sits tightly around $2.0$ (wrong by $-2.0$). Both unbiased
+estimators center on $4.0$, with reparameterization achieving much lower
+variance.
 
 ## Summary and Outlook
 
-The score-function identity differentiates a log density and applies even when
-the sampled variable is discrete, but its variance can be large.
-Reparameterization differentiates the sampled outcome with respect to its
-parameters and usually has lower variance, but it requires a differentiable
-sampling path. The numerical comparison separates those variance and bias
-properties directly.
+The likelihood-ratio estimator differentiates $\log p(x; \theta)$ and works on
+discrete or black-box problems; reparameterization differentiates through
+$f(g(\epsilon, \theta), \theta)$ for lower variance when a smooth path exists.
+Next, [Regularized and Residual-Based Policy Learning](regularized-policy-learning.md)
+uses reparameterization to train stochastic continuous-action policies in SAC,
+and [Policy Gradients and Actor-Critic](policy-gradients.md) applies likelihood
+ratios directly to trajectories for REINFORCE and PPO.
 
-Entropy-regularized continuous control requires both sampled actions and a
-learned value signal. Can these estimators train a stochastic actor while
-avoiding an intractable integral over actions? [Regularized and residual-based
-policy learning](regularized-policy-learning.md) develops SAC, path consistency,
-and related constructions.
-
-## Self-checks
+## Exercises
 
 :::{exercise} Reparameterization boundary
 :label: ex-pg-check-3
 
-Give one setting where the score-function method applies but a pathwise reparameterization gradient is not directly available.
+Give one setting where the score-function method applies but a pathwise
+reparameterization gradient is not directly available.
 :::
 
 :::{solution} ex-pg-check-3
 :class: dropdown
 
-A policy with discrete actions is the standard example: its samples are not differentiable functions of continuous noise, while their log probabilities remain differentiable in the policy parameters.
+Discrete actions (samples are not differentiable in continuous noise, whereas
+$\log \pi_{\boldsymbol{w}}(a \mid s)$ is differentiable) or a black-box
+objective $f(x)$ whose gradient $\nabla_x f$ is unavailable.
+:::
+
+:::{exercise} Both estimators on a quadratic expectation
+:label: ex-grad-est-quadratic
+
+Let $J(\mu) = \mathbb{E}_{x \sim \mathcal{N}(\mu, \sigma^2)}[x^2]$ with fixed
+$\sigma > 0$. Find $J'(\mu)$, write the single-sample score-function and
+reparameterization estimators, and compare their variances at $\mu = 0, \sigma = 1$.
+:::
+
+:::{solution} ex-grad-est-quadratic
+:class: dropdown
+
+$J(\mu) = \mu^2 + \sigma^2 \implies J'(\mu) = 2\mu$. Score function:
+$\hat{g}_{\text{SF}} = x^2(x - \mu)/\sigma^2$; reparameterization ($x = \mu +
+\sigma\epsilon$): $\hat{g}_{\text{RT}} = 2(\mu + \sigma\epsilon)$. At
+$\mu = 0, \sigma = 1$, $\operatorname{Var}(\hat{g}_{\text{RT}}) = 4$ versus
+$\operatorname{Var}(\hat{g}_{\text{SF}}) = \mathbb{E}[x^6] = 15$.
+:::
+
+:::{exercise} Zero-mean score identity
+:label: ex-grad-est-zero-score
+
+Show that $\mathbb{E}_{x \sim p(x; \theta)}[\nabla_\theta \log p(x; \theta)] = 0$,
+and explain why subtracting any constant $c$ from $f(x)$ in
+{eq}`eq:score-function-estimator` preserves unbiasedness while changing variance.
+:::
+
+:::{solution} ex-grad-est-zero-score
+:class: dropdown
+
+Differentiating $\int p(x; \theta)\,dx = 1$ gives
+$0 = \int \nabla_\theta p(x; \theta)\,dx = \int p(x; \theta)\nabla_\theta \log p(x; \theta)\,dx = \mathbb{E}[\nabla_\theta \log p(x; \theta)]$.
+Hence $\mathbb{E}[c\,\nabla_\theta \log p(x; \theta)] = 0$, leaving the
+expectation unchanged while reducing variance when $c \approx \mathbb{E}[f(x)]$.
 :::

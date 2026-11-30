@@ -69,12 +69,12 @@ project:
         - file: regularized-dp.md
           children:
             - file: path-integral-stochastic-control.md
-        - title: Approximate Dynamic Programming
-          children:
-            - file: weighted-residual-methods.md
-            - file: approximate-bellman-equations.md
-            - file: monte-carlo-bellman-estimation.md
-            - file: fitted-q-iteration.md
+    - title: Approximate Dynamic Programming
+      children:
+        - file: weighted-residual-methods.md
+        - file: approximate-bellman-equations.md
+        - file: monte-carlo-bellman-estimation.md
+        - file: fitted-q-iteration.md
     - title: Policy Optimization
       children:
         - file: amortized-action-optimization.md
