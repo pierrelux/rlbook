@@ -307,181 +307,225 @@ Once trained, the network acts as a surrogate for the optimizer, providing insta
 How does a parametric receding-horizon controller translate a measured patient
 state into a constrained infusion decision?
 
-This problem explores the control of propofol infusion in total intravenous anesthesia (TIVA). Our presentation follows the problem formulation developed by {cite:t}`Sawaguchi2008`. The primary objective is to maintain the desired level of unconsciousness while minimizing adverse reactions and ensuring quick recovery after surgery. 
+In total intravenous anesthesia, the hypnotic propofol is given by a syringe
+pump, and the depth of anesthesia is monitored with the Bispectral Index
+(BIS), a number computed from the electroencephalogram. It runs from about
+$97$ in an awake patient to $0$ when cortical activity is suppressed, and
+general anesthesia is usually kept between $40$ and $60$. Closing the loop
+from BIS to the pump is an old problem in model predictive control; our
+formulation follows {cite:t}`Sawaguchi2008`. The difficulty is not the
+dynamics, which are linear apart from one static nonlinearity, but the
+patient: two patients of the same age and weight can need concentrations that
+differ by a factor of two, the effect lags the infusion by minutes, surgery
+raises the BIS in bursts that the controller does not see coming, and drug
+can be added but never withdrawn.
 
-The level of unconsciousness is measured by the Bispectral Index (BIS), which is obtained using an electroencephalography (EEG) device. The BIS ranges from $0$ (complete suppression of brain activity) to $100$ (fully awake), with the target range for general anesthesia typically between $40$ and $60$.
+### Patient model
 
-The goal is to design a control system that regulates the infusion rate of propofol to maintain the BIS within the target range. This can be formulated as an optimal control problem:
+The drug amounts $a_1, a_2, a_3$ (mg) in a central compartment (blood and
+well-perfused organs) and two peripheral compartments (muscle, then fat)
+follow a three-compartment model, and an effect-site concentration $c_e$
+(µg/mL) trails the plasma concentration $a_1/V_1$:
 
 $$
-\begin{align*}
-\min_{u(t)} & \int_{0}^{T} \left( BIS(t) - BIS_{\text{target}} \right)^2 + \lambda\, u(t)^2 \, dt \\
-\text{subject to:} \\
-\dot{x}_1 &= -(k_{10} + k_{12} + k_{13})x_1 + k_{21}x_2 + k_{31}x_3 + \frac{u(t)}{V_1} \\
-\dot{x}_2 &= k_{12}x_1 - k_{21}x_2 \\
-\dot{x}_3 &= k_{13}x_1 - k_{31}x_3 \\
-\dot{x}_e &= k_{e0}(x_1 - x_e) \\
-BIS(t) &= E_0 - E_{\text{max}}\frac{x_e^\gamma}{x_e^\gamma + EC_{50}^\gamma}
-\end{align*}
+\begin{aligned}
+\dot a_1 &= -(k_{10} + k_{12} + k_{13})\,a_1 + k_{21}\,a_2 + k_{31}\,a_3 + u, \\
+\dot a_2 &= k_{12}\,a_1 - k_{21}\,a_2, \\
+\dot a_3 &= k_{13}\,a_1 - k_{31}\,a_3, \\
+\dot c_e &= k_{e0}\,\bigl(a_1/V_1 - c_e\bigr),
+\end{aligned}
 $$
 
-Where:
-- $u(t)$ is the propofol infusion rate (mg/kg/h)
-- $x_1$, $x_2$, and $x_3$ are the drug concentrations in different body compartments
-- $x_e$ is the effect-site concentration
-- $k_{ij}$ are rate constants for drug transfer between compartments
-- $BIS(t)$ is the Bispectral Index
-- $\lambda$ is a regularization parameter penalizing excessive drug use
-- $E_0$, $E_{\text{max}}$, $EC_{50}$, and $\gamma$ are parameters of the pharmacodynamic model
+where $u$ is the infusion rate (mg/min), $k_{10} = CL_1/V_1$,
+$k_{12} = CL_2/V_1$, $k_{21} = CL_2/V_2$, $k_{13} = CL_3/V_1$ and
+$k_{31} = CL_3/V_3$. The volumes $V_i$ (L) and clearances $CL_i$ (L/min) are
+those of {cite:t}`Schnider1998`, which depend on age, weight, height and lean
+body mass, and $k_{e0} = 0.456\ \mathrm{min}^{-1}$ comes from
+{cite:t}`Schnider1999`. The BIS is a decreasing sigmoid of $c_e$, plus an
+offset $w(t)$ caused by surgical stimulation:
 
-The specific dynamics model used in this problem is the so-called "Pharmacokinetic-Pharmacodynamic Model" and consists of three main components:
+$$
+\mathrm{BIS}(t) = B\bigl(c_e(t)\bigr) + w(t), \qquad
+B(c) = E_0\left(1 - \frac{c^\gamma}{c^\gamma + C_{50}^\gamma}\right),
+$$
 
-1. **Pharmacokinetic Model**, which describes how the drug distributes through the body over time. It's based on a three-compartment model:
-   - Central compartment (blood and well-perfused organs)
-   - Shallow peripheral compartment (muscle and other tissues)
-   - Deep peripheral compartment (fat)
+with the propofol-only values of {cite:t}`Bouillon2004`: $E_0 = 97.4$,
+$C_{50} = 4.47$ µg/mL and $\gamma = 1.43$. Reaching $\mathrm{BIS} = 50$
+then takes $c_e \approx 4.3$ µg/mL. That is more than an anesthetist would
+use in practice, because an opioid is normally given alongside and lowers
+the propofol requirement; we leave it out to keep one input.
 
-2. **Effect Site Model**, which represents the delay between drug concentration in the blood and its effect on the brain.
+To create patients who differ from the textbook, we draw 16 virtual adults
+and multiply each typical value by a log-normal factor. The coefficients of
+variation are those reported by {cite:t}`Schuttler2000` for the volumes and
+clearances (37% to 55%) and by {cite:t}`Bouillon2004` for $C_{50}$ (18%) and
+$\gamma$ (30%); for $k_{e0}$ we assume 40%. Each case lasts one hour. The
+offset $w(t)$ follows the stimulation profile of {cite:t}`Struys2004`,
+as implemented in the Python Anesthesia Simulator
+{cite:p}`AubouinPairault2023`: short bursts of $+20$ BIS points at 10 and
+20 min, a dip to $-20$ at 26 min, then sustained stimulation from 27 to
+56 min with bursts of up to $+30$.
+The monitor adds autocorrelated noise with a standard deviation of 3 points.
 
-3. **Pharmacodynamic Model** that relates the effect-site concentration to the observed BIS.
+### The controller as a parametric quadratic program
 
-The propofol infusion control problem presents several interesting challenges from a research perspective. 
-First, there is a delay in how fast the drug can reach the different compartments, and the BIS measurements can also lag. This could lead to instability if not properly addressed in the control design. 
+The controller knows the patient's age, weight, height and sex, so it uses
+the Schnider and Bouillon model with these covariates, but not the patient's
+own parameters. The pump receives a new rate every $\Delta = 10$ s. Because
+the PK model is linear, its exact discretization under a piecewise constant
+infusion is $\mathbf{x}_{k+1} = \mathbf{A}\mathbf{x}_k + \mathbf{b}u_k$, with
+$\mathbf{x} = (a_1, a_2, a_3, c_e)$. Because $B$ is strictly decreasing, a
+BIS target is a concentration target: $\mathrm{BIS} = 50$ if and only if
+$c_e = B^{-1}(50 - w)$. Tracking the BIS can therefore be replaced by
+tracking a concentration, which turns the receding-horizon problem into a
+quadratic program. Over a horizon of 10 min (60 steps), with the rate held
+for 30 s at a time (20 decisions $u_0, \dots, u_{19}$), the controller solves
 
-Furthermore, every patient is different from another. Hence, we cannot simply learn a single controller offline and hope that it will generalize to an entire patient population. We will account for this variability through Model Predictive Control (MPC) and dynamically adapt to the model mismatch through replanning. How a patient will react to a given dose of drug also varies and must be carefully controlled to avoid overdoses. This adds an additional layer of complexity since we have to incorporate safety constraints. Finally, the patient might suddenly change state, for example due to surgical stimuli, and the controller must be able to adapt quickly to compensate for the disturbance to the system.
+$$
+\begin{aligned}
+\min_{\mathbf{u},\, \mathbf{s} \ge \mathbf{0}} \quad &
+\sum_{j=1}^{60} \bigl(\hat c_{e,j} - c_{\text{ref}}\bigr)^2
++ \rho \sum_{i=0}^{19} u_i^2 + \mu \sum_{j=1}^{60} s_j^2 \\
+\text{s.t.} \quad & \hat c_{e,j} = \mathbf{f}_j^\top \hat{\mathbf{x}} + \mathbf{g}_j^\top \mathbf{u}, \quad
+\hat c_{e,j} \le c_{\max} + s_j, \quad j = 1, \dots, 60, \\
+& 0 \le u_i \le u_{\max}, \quad i = 0, \dots, 19,
+\end{aligned}
+$$
+
+where $\mathbf{f}_j^\top$ and $\mathbf{g}_j^\top$ are the rows of the
+prediction matrices built from $\mathbf{A}$ and $\mathbf{b}$, $u_{\max} = 200$
+mg/min is 1200 mL/h of 1% propofol, $\rho = 10^{-4}$ and $\mu = 10^3$.
+The ceiling $c_{\max}$ is the lower of $B^{-1}(40 - \hat w)$, the
+concentration at which the predicted BIS would leave the band from below, and
+8 µg/mL, about twice the maintenance concentration, a cap we impose as a
+design choice. It is a soft constraint, because a state constraint can become
+infeasible when the estimate of $w$ jumps and the drug already given cannot
+be taken back.
+
+Only three numbers change from one solve to the next: the predicted state
+$\hat{\mathbf{x}}$, the target $c_{\text{ref}} = B^{-1}(50 - \hat w)$ and the
+ceiling $c_{\max}$. This is a parametric program in the sense of the start of
+this chapter, with
+$\boldsymbol{\theta} = (\hat{\mathbf{x}}, c_{\text{ref}}, c_{\max})$; the
+Hessian and constraint matrices are fixed, so the factorization is reused
+and the solver is warm-started from the previous solution.
+
+The parameter $\hat w$ is where the measurement enters. The controller
+propagates $\hat{\mathbf{x}}$ with its own model and the infusion it applied,
+and filters the gap between the measured BIS $y_k$ and its own prediction:
+
+$$
+\hat w_{k+1} = \hat w_k + \alpha\,\bigl(y_k - B(\hat c_{e,k}) - \hat w_k\bigr),
+\qquad \alpha = \frac{\Delta}{\tau + \Delta}, \quad \tau = 1\ \text{min}.
+$$
+
+The estimate absorbs both the surgical offset and the error of the population
+model, which an offset in BIS cannot tell apart. Setting $\hat w \equiv 0$
+gives the same optimizer without feedback: it is effect-site
+target-controlled infusion on the population model, the open-loop scheme that
+clinical pumps implement.
+
+### Results
+
+The cell below runs both controllers on the 16 virtual patients, with the
+same noise sequence for both, and reports the performance measures of
+{cite:t}`Varvel1992` computed on the noise-free BIS after the first five
+minutes: the median performance error (MDPE, the bias) and the median
+absolute performance error (MDAPE), in percent of the target.
 
 ```{code-cell} python
 :tags: [hide-input]
+:label: fig-mpc-propofol
+:caption: Sixteen virtual patients under the same receding-horizon controller, without BIS feedback (left) and with it (right). Top: the stimulation offset $w(t)$. Second row: noise-free BIS of each patient (thin) and the median (thick); the shaded band is BIS 40 to 60. Third row: median infusion rate and its 10th to 90th percentile band; the first ten-second step reaches about 150 mg/kg/h and is clipped. Bottom: true effect-site concentration of each patient, with the 8 µg/mL cap the controller imposes on its own prediction.
 
+import sys
+from pathlib import Path
 
-#  label: fig-mpc-propofol
-#  caption: Closed-loop MPC for propofol infusion keeps the Bispectral Index near the target (top), regulates infusion rates (middle), and tracks the effect-site concentration (bottom).
-
-%config InlineBackend.figure_format = 'retina'
 import numpy as np
-from scipy.optimize import minimize
-import matplotlib.pyplot as plt
 
-# Apply book style
-try:
-    import scienceplots
-    plt.style.use(['science', 'notebook'])
-except (ImportError, OSError):
-    pass  # Use matplotlib defaults
+code_directory = Path.cwd() / "code"
+if str(code_directory) not in sys.path:
+    sys.path.insert(0, str(code_directory))
+from book_figure_theme import figure_style, show
+from propofol_mpc import DT, cohort_figure, experiment, summary_table
 
-class Patient:
-    def __init__(self, age, weight):
-        self.age = age
-        self.weight = weight
-        self.set_pk_params()
-        self.set_pd_params()
+pairs, runs = experiment(n=16, seed=6162)      # 16 patients x 2 controllers, 1 h each
+table = summary_table(runs)                     # median (min, max) over patients
 
-    def set_pk_params(self):
-        self.v1 = 4.27 * (self.weight / 70) ** 0.71 * (self.age / 30) ** (-0.39)
-        self.v2 = 18.9 * (self.weight / 70) ** 0.64 * (self.age / 30) ** (-0.62)
-        self.v3 = 238 * (self.weight / 70) ** 0.95
-        self.cl1 = 1.89 * (self.weight / 70) ** 0.75 * (self.age / 30) ** (-0.25)
-        self.cl2 = 1.29 * (self.weight / 70) ** 0.62
-        self.cl3 = 0.836 * (self.weight / 70) ** 0.77
-        self.k10 = self.cl1 / self.v1
-        self.k12 = self.cl2 / self.v1
-        self.k13 = self.cl3 / self.v1
-        self.k21 = self.cl2 / self.v2
-        self.k31 = self.cl3 / self.v3
-        self.ke0 = 0.456
+rows = [("time with BIS in 40-60", "in_band", 100, "%", 0),
+        ("time with BIS below 40", "below_40", 100, "%", 0),
+        ("MDPE (bias)", "mdpe", 1, "%", 0),
+        ("MDAPE", "mdape", 1, "%", 0),
+        ("lowest BIS", "min_bis", 1, "", 0),
+        ("first time BIS <= 60 (min)", "induction_min", 1, "", 1),
+        ("propofol over the hour (mg/kg)", "dose_mg_per_kg", 1, "", 1)]
+print(f"{'median (min to max) over 16 patients':38s}{'no feedback':>22s}{'BIS feedback':>22s}")
+for name, key, scale, unit, digits in rows:
+    cells = []
+    for c in ("open_loop", "feedback"):
+        med, lo, hi = (scale * v for v in table[c][key])
+        cells.append(f"{med:.{digits}f}{unit} ({lo:.{digits}f} to {hi:.{digits}f})")
+    print(f"{name:38s}{cells[0]:>22s}{cells[1]:>22s}")
+induction = [r.u[:12].sum() * DT / r.meta["weight"] for r in runs["feedback"]]
+print(f"\npropofol given in the first 2 min: {np.median(induction):.1f} mg/kg "
+      f"(range {min(induction):.1f} to {max(induction):.1f})")
+t = runs["feedback"][0].t
+early = (t >= 5) & (t < 10)                     # before the first stimulus
+for c in ("open_loop", "feedback"):
+    medians = [np.median(r.bis_true[early]) for r in runs[c]]
+    print(f"{c}: median BIS from 5 to 10 min ranges from {min(medians):.0f} to {max(medians):.0f}")
 
-    def set_pd_params(self):
-        self.E0 = 100
-        self.Emax = 100
-        self.EC50 = 3.4
-        self.gamma = 3
-
-def pk_model(x, u, patient):
-    x1, x2, x3, xe = x
-    dx1 = -(patient.k10 + patient.k12 + patient.k13) * x1 + patient.k21 * x2 + patient.k31 * x3 + u / patient.v1
-    dx2 = patient.k12 * x1 - patient.k21 * x2
-    dx3 = patient.k13 * x1 - patient.k31 * x3
-    dxe = patient.ke0 * (x1 - xe)
-    return np.array([dx1, dx2, dx3, dxe])
-
-def pd_model(ce, patient):
-    return patient.E0 - patient.Emax * (ce ** patient.gamma) / (ce ** patient.gamma + patient.EC50 ** patient.gamma)
-
-def simulate_step(x, u, patient, dt):
-    x_next = x + dt * pk_model(x, u, patient)
-    bis = pd_model(x_next[3], patient)
-    return x_next, bis
-
-def objective(u, x0, patient, dt, N, target_bis):
-    x = x0.copy()
-    total_cost = 0
-    for i in range(N):
-        x, bis = simulate_step(x, u[i], patient, dt)
-        total_cost += (bis - target_bis)**2 + 0.1 * u[i]**2
-    return total_cost
-
-def mpc_step(x0, patient, dt, N, target_bis):
-    u0 = 10 * np.ones(N)  # Initial guess
-    bounds = [(0, 20)] * N  # Infusion rate between 0 and 20 mg/kg/h
-    
-    result = minimize(objective, u0, args=(x0, patient, dt, N, target_bis),
-                      method='SLSQP', bounds=bounds)
-    
-    return result.x[0]  # Return only the first control input
-
-def run_mpc_simulation(patient, T, dt, N, target_bis):
-    rng = np.random.default_rng(2026)
-    steps = int(T / dt)
-    x = np.zeros((steps+1, 4))
-    bis = np.zeros(steps+1)
-    u = np.zeros(steps)
-    
-    for i in range(steps):
-        # Add noise to the current state to simulate real-world uncertainty
-        x_noisy = x[i] + rng.normal(0, 0.01, size=4)
-        
-        # Use noisy state for MPC planning
-        u[i] = mpc_step(x_noisy, patient, dt, N, target_bis)
-        
-        # Evolve the true state using the deterministic model
-        x[i+1], bis[i] = simulate_step(x[i], u[i], patient, dt)
-    
-    bis[-1] = pd_model(x[-1, 3], patient)
-    return x, bis, u
-
-# Set up the problem
-patient = Patient(age=40, weight=70)
-T = 120  # Total time in minutes
-dt = 0.5  # Time step in minutes
-N = 20  # Prediction horizon
-target_bis = 50  # Target BIS value
-
-# Run MPC simulation
-x, bis, u = run_mpc_simulation(patient, T, dt, N, target_bis)
-
-# Plot results
-t = np.arange(0, T+dt, dt)
-fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(10, 12), sharex=True)
-
-ax1.plot(t, bis)
-ax1.set_ylabel('BIS')
-ax1.set_ylim(0, 100)
-ax1.axhline(y=target_bis, color='r', linestyle='--')
-
-ax2.plot(t[:-1], u)
-ax2.set_ylabel('Infusion Rate (mg/kg/h)')
-
-ax3.plot(t, x[:, 3])
-ax3.set_ylabel('Effect-site Concentration (µg/mL)')
-ax3.set_xlabel('Time (min)')
-
-plt.tight_layout()
-
-print(f"Initial BIS: {bis[0]:.2f}")
-print(f"Final BIS: {bis[-1]:.2f}")
-print(f"Mean infusion rate: {np.mean(u):.2f} mg/kg/h")
-print(f"Final effect-site concentration: {x[-1, 3]:.2f} µg/mL")
+with figure_style():
+    fig = cohort_figure(runs)
+show(fig, alt="BIS, infusion rate and effect-site concentration for 16 virtual patients, "
+              "without and with BIS feedback")
 ```
+
+Without feedback the controller does what the population model says, and the
+patients spread out. Both controllers start from the same model-based plan,
+a median of 1.2 mg/kg in the first two minutes. Before the first stimulus, the median BIS of individual patients
+ranges from 32 to 60 without feedback, against 46 to 52 with it, and one
+patient does not reach BIS 60 until the 23rd minute. The stimulation then pushes every curve up by the
+same amount, because nothing in the loop reacts to it. With feedback, the
+estimated offset absorbs the model error within a few minutes, so the bias
+nearly disappears and the median absolute error is about halved. The
+infusion panel shows what this costs: each burst of stimulation is answered
+with a burst of drug.
+
+Feedback does not remove two kinds of error, and both follow from the
+structure of the problem rather than from tuning. The BIS spikes at the onset
+of each stimulus, because the effect site responds with a time constant of
+about two minutes, and no infusion can raise $c_e$ faster than that. And when
+a stimulus ends, the BIS falls below 40, because the drug given to counter it
+is still in the body: the optimizer stops the pump ($u_i = 0$, the lower
+bound is active) and waits for elimination. The asymmetry of the input
+constraint, drug in but not out, is why the time below 40 is not smaller with
+feedback than without. Finally, the cap of 8 µg/mL binds for the most
+resistant patients during the longest bursts. The controller then accepts a
+BIS above 60 rather than raising the concentration further, a trade-off that
+belongs in the problem statement and not in the solver.
+
+The replay below shows one patient at a time. The dashed curves are the plan
+computed at the last full minute: the predicted BIS and effect-site
+concentration over the next ten minutes, and the planned infusion. The controller
+recomputes its plan every ten seconds from a new $\hat{\mathbf{x}}$ and
+$\hat w$ and applies only its first ten seconds; the replay shows one plan per
+minute.
+
+:::{iframe} ../interactive/propofol-infusion.html
+:label: fig-propofol-replay
+:width: 100%
+:title: Propofol infusion: replay of one virtual patient
+:class: propofol-infusion-replay
+:placeholder: _static/propofol_infusion/cohort.svg
+
+One virtual patient under either controller. Left: where the drug is at the
+selected time (the tanks fill in proportion to concentration), the measured
+BIS, and the patient's parameters next to the ones the controller assumes.
+Right: noise-free BIS (thick) and measured BIS (thin), infusion rate, and
+effect-site concentration, with the other controller in gray and the current
+plan dashed. In the online book the figure plays the case minute by minute.
+:::
 
 ## Summary and Outlook
 

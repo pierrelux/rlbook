@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Propofol infusion replay</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --ink:#1b2430; --muted:#5c6874; --rule:#d2d9d7; --soft:#eaeeec; --raised:#ffffff;
+    --blue:#0072b2; --verm:#d55e00; --green:#009e73; --gold:#b8860b; --gray:#7b858a;
+    --plasma:#0072b2; --shallow:#009e73; --deep:#b8860b; --brain:#cc79a7;
+    color-scheme:light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ink:#edf1f1; --muted:#a8b2b9; --rule:#34434d; --soft:#22303a; --raised:#1b2430;
+      --blue:#5aa9e6; --verm:#f0884a; --green:#3fc29b; --gold:#e0b64a; --gray:#9ca7ae;
+      --plasma:#5aa9e6; --shallow:#3fc29b; --deep:#e0b64a; --brain:#e3a3c7;
+      color-scheme:dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ink:#edf1f1; --muted:#a8b2b9; --rule:#34434d; --soft:#22303a; --raised:#1b2430;
+    --blue:#5aa9e6; --verm:#f0884a; --green:#3fc29b; --gold:#e0b64a; --gray:#9ca7ae;
+    --plasma:#5aa9e6; --shallow:#3fc29b; --deep:#e0b64a; --brain:#e3a3c7;
+    color-scheme:dark;
+  }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html, body { margin:0; background:transparent; }
+  body { color:var(--ink); font:14px/1.45 "IBM Plex Sans", system-ui, -apple-system, sans-serif; }
+  main { max-width:980px; margin:auto; padding:10px 12px 12px; }
+  .toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-bottom:8px; }
+  .toolbar + .toolbar { border-top:1px solid var(--rule); padding-top:8px; }
+  .lab { font-size:12px; color:var(--muted); }
+  select, button { font:inherit; font-size:13px; color:var(--ink); background:transparent; border:1px solid var(--rule);
+    border-radius:5px; padding:5px 9px; min-height:32px; }
+  select { background:var(--raised); max-width:100%; }
+  button { cursor:pointer; }
+  button:hover { border-color:var(--muted); }
+  button[aria-pressed=true] { background:var(--soft); border-color:var(--ink); font-weight:600; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
+  .seg { display:inline-flex; gap:4px; flex-wrap:wrap; }
+  .slider { flex:1 1 220px; display:flex; align-items:center; gap:8px; }
+  .slider input { flex:1; accent-color:var(--blue); }
+  output { font:500 13px "IBM Plex Mono", ui-monospace, monospace; min-width:5.5em; display:inline-block; }
+  .panels { display:grid; grid-template-columns:minmax(0,0.82fr) minmax(0,1.18fr); gap:10px; }
+  .panel { border:1px solid var(--rule); border-radius:6px; padding:6px 8px 6px; margin:0; }
+  .panel h2 { font-size:12px; font-weight:600; color:var(--muted); margin:0 0 2px; letter-spacing:.2px; }
+  svg { display:block; width:100%; height:auto; overflow:visible; }
+  svg text { font-family:"IBM Plex Sans", system-ui, sans-serif; fill:var(--ink); }
+  .tick { font-size:10px; fill:var(--muted); }
+  .axis { stroke:var(--muted); stroke-width:.7; fill:none; }
+  table { border-collapse:collapse; width:100%; font-size:12px; font-variant-numeric:tabular-nums; margin-top:4px; }
+  th, td { padding:2px 4px; text-align:right; border-bottom:1px solid var(--rule); }
+  th:first-child, td:first-child { text-align:left; color:var(--muted); font-weight:400; }
+  thead th { color:var(--muted); font-weight:500; }
+  .metrics { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:8px; }
+  .metric span { display:block; color:var(--muted); font-size:11px; }
+  .metric strong { display:block; font-size:16px; font-weight:550; font-variant-numeric:tabular-nums; }
+  .legend { display:flex; flex-wrap:wrap; gap:2px 12px; font-size:11.5px; color:var(--muted); margin:2px 2px 0; }
+  .key { display:inline-block; width:16px; height:0; border-top:2px solid; vertical-align:3px; margin-right:4px; }
+  .key.dash { border-top-style:dashed; }
+  .key.box { height:9px; border:0; vertical-align:-1px; }
+  @media (max-width:620px) {
+    .panels { grid-template-columns:1fr; }
+    .metrics { grid-template-columns:repeat(2,1fr); }
+  }
+</style>
+</head>
+<body>
+<main>
+  <p id="status" role="status">Loading the recorded cases…</p>
+  <div id="app" hidden>
+    <div class="toolbar">
+      <label class="lab" for="patient">Virtual patient</label>
+      <select id="patient"></select>
+      <span class="lab">Controller</span>
+      <span class="seg" role="group" aria-label="Controller">
+        <button type="button" data-ctl="feedback" aria-pressed="true">MPC with BIS feedback</button>
+        <button type="button" data-ctl="open_loop" aria-pressed="false">Population model only</button>
+      </span>
+    </div>
+    <div class="toolbar">
+      <button id="play" type="button">Play</button>
+      <div class="slider"><label class="lab" for="time">Time</label>
+        <input id="time" type="range" min="0" max="360" value="0" step="1"><output id="tlabel" for="time"></output></div>
+    </div>
+    <div class="panels">
+      <section class="panel" aria-label="Patient state">
+        <h2>Where the drug is</h2>
+        <svg id="body" viewBox="8 2 322 226" role="img" aria-label="Pump, three compartments, effect site and BIS"></svg>
+        <table aria-label="Patient and model parameters">
+          <thead><tr><th></th><th>this patient</th><th>controller's model</th></tr></thead>
+          <tbody id="params"></tbody>
+        </table>
+      </section>
+      <section class="panel" aria-label="Time series">
+        <h2>Measured response and the controller's current plan</h2>
+        <svg id="charts" viewBox="0 0 520 392" role="img" aria-label="BIS, infusion rate and effect-site concentration over time"></svg>
+        <div class="legend">
+          <span><span class="key" id="k-run"></span>this run</span>
+          <span><span class="key dash" id="k-plan"></span>plan made at the last full minute</span>
+          <span><span class="key dash" id="k-model" style="border-top-style:dotted"></span>controller's predicted Ce</span>
+          <span><span class="key" style="border-color:var(--gray);opacity:.55"></span>other controller</span>
+          <span><span class="key box" style="background:var(--soft)"></span>BIS 40 to 60</span>
+        </div>
+      </section>
+    </div>
+    <div class="metrics" id="metrics"></div>
+  </div>
+</main>
+<script>
+(() => {
+"use strict";
+const root = document.documentElement;
+const NS = "http://www.w3.org/2000/svg";
+let D = null, pi = 0, ctl = "feedback", k = 0, timer = null;
+
+function syncTheme() {
+  let dark = null;
+  try {
+    if (window.parent && window.parent !== window) dark = window.parent.document.documentElement.classList.contains("dark");
+  } catch (e) { dark = null; }
+  if (dark === null) root.removeAttribute("data-theme");
+  else root.setAttribute("data-theme", dark ? "dark" : "light");
+}
+
+function el(name, attrs = {}, parent = null, text = null) {
+  const e = document.createElementNS(NS, name);
+  for (const [a, v] of Object.entries(attrs)) e.setAttribute(a, v);
+  if (text !== null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const color = () => ctl === "feedback" ? "var(--blue)" : "var(--verm)";
+const fmt = (v, d = 1) => Number(v).toFixed(d);
+function mmss(minutes) {
+  const s = Math.round(minutes * 60), m = Math.floor(s / 60);
+  return `${m}:${String(s % 60).padStart(2, "0")} min`;
+}
+
+/* ---------------------------------------------------------------- body */
+function drawBody() {
+  const svg = document.getElementById("body"), P = D.patients[pi], R = P.runs[ctl];
+  svg.replaceChildren();
+  const cp = R.cp[k], c2 = R.c2[k], c3 = R.c3[k], ce = R.ce[k], bis = R.bis[k];
+  const u = k < R.u.length ? R.u[k] : R.u[R.u.length - 1];
+  const CMAX = 12;  // ug/mL at a full tank
+  function tank(x, y, w, h, c, col, name, sub) {
+    el("rect", {x, y, width: w, height: h, rx: 6, fill: "none", stroke: "var(--muted)", "stroke-width": 1}, svg);
+    const f = Math.min(1, c / CMAX) * (h - 4);
+    el("rect", {x: x + 2, y: y + h - 2 - f, width: w - 4, height: f, rx: 4, fill: col, opacity: .55}, svg);
+    el("text", {x: x + w / 2, y: y - 14, "text-anchor": "middle", "font-size": 11.5, "font-weight": 600}, svg, name);
+    el("text", {x: x + w / 2, y: y - 3, "text-anchor": "middle", class: "tick"}, svg, sub);
+    el("text", {x: x + w / 2, y: y + h + 13, "text-anchor": "middle", "font-size": 11, "font-family": "IBM Plex Mono"}, svg, fmt(c, 2) + " µg/mL");
+  }
+  function arrow(x1, y1, x2, y2) {
+    el("line", {x1, y1, x2, y2, stroke: "var(--muted)", "stroke-width": 1, "marker-end": "url(#ah)"}, svg);
+  }
+  const defs = el("defs", {}, svg);
+  const m = el("marker", {id: "ah", viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 6, markerHeight: 6, orient: "auto-start-reverse"}, defs);
+  el("path", {d: "M0,0 L8,4 L0,8 z", fill: "var(--muted)"}, m);
+  // pump
+  el("rect", {x: 128, y: 10, width: 84, height: 30, rx: 5, fill: "none", stroke: color(), "stroke-width": 1.5}, svg);
+  el("text", {x: 170, y: 23, "text-anchor": "middle", "font-size": 10.5, fill: "var(--muted)"}, svg, "pump");
+  el("text", {x: 170, y: 36, "text-anchor": "middle", "font-size": 11.5, "font-family": "IBM Plex Mono", fill: color()}, svg, fmt(u, 1) + " mg/kg/h");
+  arrow(170, 40, 170, 78);
+  tank(135, 96, 70, 86, cp, "var(--plasma)", "central", "plasma");
+  tank(18, 120, 62, 62, c2, "var(--shallow)", "shallow", "muscle");
+  tank(260, 120, 62, 62, c3, "var(--deep)", "deep", "fat");
+  arrow(135, 150, 82, 150); arrow(82, 160, 135, 160);
+  arrow(205, 150, 258, 150); arrow(258, 160, 205, 160);
+  arrow(170, 196, 170, 214);
+  el("text", {x: 182, y: 210, class: "tick"}, svg, "elimination");
+  // effect site
+  const ex = 64, ey = 62, er = 22;
+  el("circle", {cx: ex, cy: ey, r: er, fill: "var(--brain)", "fill-opacity": Math.min(.85, ce / 8), stroke: "var(--brain)", "stroke-width": 1.4}, svg);
+  el("text", {x: ex, y: ey - er - 6, "text-anchor": "middle", "font-size": 11.5, "font-weight": 600}, svg, "effect site");
+  el("text", {x: ex, y: ey + 4, "text-anchor": "middle", "font-size": 10.5, "font-family": "IBM Plex Mono"}, svg, fmt(ce, 2));
+  el("path", {d: `M135,112 Q100,105 ${ex + er + 2},${ey + 8}`, fill: "none", stroke: "var(--muted)", "stroke-width": 1, "stroke-dasharray": "3 3", "marker-end": "url(#ah)"}, svg);
+  el("text", {x: 104, y: 98, class: "tick", "text-anchor": "middle"}, svg, "k\u2091\u2080");
+  // BIS gauge
+  const gx = 260, gy = 14, gh = 82, gw = 14;
+  const yb = b => gy + gh * (1 - b / 100);
+  el("rect", {x: gx, y: gy, width: gw, height: gh, fill: "none", stroke: "var(--muted)", "stroke-width": .8}, svg);
+  el("rect", {x: gx, y: yb(60), width: gw, height: yb(40) - yb(60), fill: "var(--soft)"}, svg);
+  el("rect", {x: gx + 3, y: yb(Math.max(0, bis)), width: gw - 6, height: gy + gh - yb(Math.max(0, bis)), fill: color(), opacity: .8}, svg);
+  for (const b of [0, 40, 60, 100]) el("text", {x: gx - 4, y: yb(b) + 3, "text-anchor": "end", class: "tick"}, svg, b);
+  el("text", {x: gx + gw + 6, y: gy + 10, "font-size": 11.5, "font-weight": 600}, svg, "BIS");
+  el("text", {x: gx + gw + 6, y: gy + 26, "font-size": 15, "font-family": "IBM Plex Mono", fill: color()}, svg, fmt(bis, 0));
+  const st = stim(k * D.dt_min);
+  if (Math.abs(st) > 0.5) el("text", {x: gx + gw + 6, y: gy + 42, class: "tick"}, svg, (st > 0 ? "stimulus +" : "stimulus ") + fmt(st, 0));
+}
+
+function stim(t) {
+  const S = D.stimulus;
+  for (let i = 1; i < S.length; i++) {
+    if (t <= S[i][0]) { const a = (t - S[i - 1][0]) / (S[i][0] - S[i - 1][0]); return S[i - 1][1] + a * (S[i][1] - S[i - 1][1]); }
+  }
+  return 0;
+}
+
+/* ---------------------------------------------------------------- charts */
+const L = 46, Rgt = 510, T_END = 60;
+const X = t => L + (Rgt - L) * t / T_END;
+function path(ts, vs, y, step = false) {
+  let d = "";
+  for (let i = 0; i < vs.length; i++) {
+    const px = X(ts[i]).toFixed(1), py = y(vs[i]).toFixed(1);
+    if (i === 0) d += `M${px},${py}`;
+    else if (step) d += `H${px}V${py}`;
+    else d += `L${px},${py}`;
+  }
+  return d;
+}
+function panel(svg, top, h, lo, hi, ticks, label) {
+  const y = v => top + h * (1 - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo));
+  el("line", {x1: L, y1: top + h, x2: Rgt, y2: top + h, class: "axis"}, svg);
+  el("line", {x1: L, y1: top, x2: L, y2: top + h, class: "axis"}, svg);
+  for (const v of ticks) {
+    el("line", {x1: L - 3, y1: y(v), x2: L, y2: y(v), class: "axis"}, svg);
+    el("text", {x: L - 5, y: y(v) + 3, "text-anchor": "end", class: "tick"}, svg, v);
+  }
+  el("text", {x: 12, y: top + h / 2, transform: `rotate(-90 12 ${top + h / 2})`, "text-anchor": "middle", "font-size": 11}, svg, label);
+  return y;
+}
+function drawCharts() {
+  const svg = document.getElementById("charts"), P = D.patients[pi], R = P.runs[ctl];
+  const O = P.runs[ctl === "feedback" ? "open_loop" : "feedback"];
+  svg.replaceChildren();
+  const n = R.bis.length, dt = D.dt_min;
+  const ts = Array.from({length: n}, (_, i) => i * dt);
+  const col = color();
+  // stimulation strip
+  const sy = v => 20 - 12 * v / 30;
+  let sd = `M${X(0)},${sy(0)}`;
+  for (const [t, v] of D.stimulus) sd += `L${X(t).toFixed(1)},${sy(v).toFixed(1)}`;
+  sd += `L${X(60)},${sy(0)}Z`;
+  el("path", {d: sd, fill: "var(--gray)", opacity: .45}, svg);
+  el("line", {x1: L, y1: sy(0), x2: Rgt, y2: sy(0), stroke: "var(--rule)"}, svg);
+  el("text", {x: L - 5, y: sy(0) + 3, "text-anchor": "end", class: "tick"}, svg, "stimulus");
+  // BIS
+  const yB = panel(svg, 36, 150, 0, 100, [0, 20, 40, 60, 80, 100], "BIS");
+  el("rect", {x: L, y: yB(60), width: Rgt - L, height: yB(40) - yB(60), fill: "var(--soft)"}, svg);
+  el("line", {x1: L, y1: yB(50), x2: Rgt, y2: yB(50), stroke: "var(--muted)", "stroke-width": .6, "stroke-dasharray": "4 3"}, svg);
+  el("path", {d: path(ts, O.bis_true, yB), fill: "none", stroke: "var(--gray)", "stroke-width": 1, opacity: .5}, svg);
+  el("path", {d: path(ts.slice(0, k + 1), R.bis.slice(0, k + 1), yB), fill: "none", stroke: col, "stroke-width": .7, opacity: .45}, svg);
+  el("path", {d: path(ts.slice(0, k + 1), R.bis_true.slice(0, k + 1), yB), fill: "none", stroke: col, "stroke-width": 1.7}, svg);
+  // infusion
+  const yU = panel(svg, 204, 76, 0, 60, [0, 20, 40, 60], "mg/kg/h");
+  const ku = Math.min(k, R.u.length);
+  el("path", {d: path(ts.slice(0, R.u.length), O.u, yU, true), fill: "none", stroke: "var(--gray)", "stroke-width": 1, opacity: .5}, svg);
+  if (ku > 0) el("path", {d: path(ts.slice(0, ku + 1), R.u.slice(0, ku).concat([R.u[ku - 1]]), yU, true), fill: "none", stroke: col, "stroke-width": 1.4}, svg);
+  // Ce
+  const yC = panel(svg, 296, 76, 0, 10, [0, 4, 8], "Ce µg/mL");
+  el("line", {x1: L, y1: yC(D.ce_cap), x2: Rgt, y2: yC(D.ce_cap), stroke: "var(--muted)", "stroke-width": .6, "stroke-dasharray": "4 3"}, svg);
+  el("text", {x: Rgt, y: yC(D.ce_cap) - 3, "text-anchor": "end", class: "tick"}, svg, "cap on the model's Ce");
+  el("path", {d: path(ts, O.ce, yC), fill: "none", stroke: "var(--gray)", "stroke-width": 1, opacity: .5}, svg);
+  el("path", {d: path(ts.slice(0, k + 1), R.ce_model.slice(0, k + 1), yC), fill: "none", stroke: col, "stroke-width": .9, "stroke-dasharray": "1.5 2", opacity: .8}, svg);
+  el("path", {d: path(ts.slice(0, k + 1), R.ce.slice(0, k + 1), yC), fill: "none", stroke: col, "stroke-width": 1.7}, svg);
+  // plan made at the last full minute
+  const plan = R.plans.filter(p => p.k <= k).pop();
+  if (plan && k < n - 1) {
+    const t0 = plan.k * dt, step = D.plan_step_min;
+    const tp = [t0].concat(plan.ce.map((_, j) => t0 + (j + 1) * step)).filter(t => t <= T_END);
+    const cut = tp.length - 1;
+    el("path", {d: path(tp, [R.bis_true[plan.k]].concat(plan.bis).slice(0, cut + 1), yB), fill: "none", stroke: col, "stroke-width": 1.2, "stroke-dasharray": "5 3"}, svg);
+    el("path", {d: path(tp, [R.ce_model[plan.k]].concat(plan.ce).slice(0, cut + 1), yC), fill: "none", stroke: col, "stroke-width": 1.2, "stroke-dasharray": "5 3"}, svg);
+    const tu = plan.u.map((_, j) => t0 + j * step).concat([t0 + plan.u.length * step]).filter(t => t <= T_END);
+    const uu = plan.u.slice(0, tu.length - 1); uu.push(uu[uu.length - 1]);
+    el("path", {d: path(tu, uu, yU, true), fill: "none", stroke: col, "stroke-width": 1.1, "stroke-dasharray": "5 3"}, svg);
+  }
+  // cursor and time axis
+  el("line", {x1: X(k * dt), y1: 4, x2: X(k * dt), y2: 372, stroke: "var(--ink)", "stroke-width": .7, opacity: .5}, svg);
+  for (const t of [0, 10, 20, 30, 40, 50, 60]) el("text", {x: X(t), y: 386, "text-anchor": "middle", class: "tick"}, svg, t === 60 ? "60 min" : t);
+  document.getElementById("k-run").style.borderColor = col;
+  document.getElementById("k-plan").style.borderColor = col;
+  document.getElementById("k-model").style.borderColor = col;
+}
+
+function drawParams() {
+  const P = D.patients[pi], a = P.true, b = P.model;
+  const rows = [["C50 (µg/mL)", "c50", 2], ["Hill slope", "gamma", 2], ["ke0 (1/min)", "ke0", 2],
+                ["V1 (L)", "v1", 1], ["V3 (L)", "v3", 0], ["CL1 (L/min)", "cl1", 2]];
+  document.getElementById("params").innerHTML = rows.map(([name, key, d]) =>
+    `<tr><td>${name}</td><td>${fmt(a[key], d)}</td><td>${fmt(b[key], d)}</td></tr>`).join("");
+}
+function drawMetrics() {
+  const M = D.patients[pi].runs[ctl].metrics;
+  const items = [["time with BIS in 40 to 60, after 5 min", Math.round(100 * M.in_band) + "%"],
+                 ["median absolute error", fmt(M.mdape, 0) + "%"],
+                 ["lowest BIS after 5 min", fmt(M.min_bis, 0)],
+                 ["propofol over the hour", fmt(M.dose_mg_per_kg, 1) + " mg/kg"]];
+  document.getElementById("metrics").innerHTML = items.map(([s, v]) =>
+    `<div class="metric"><span>${s}</span><strong>${v}</strong></div>`).join("");
+}
+function draw() {
+  document.getElementById("time").value = k;
+  document.getElementById("tlabel").textContent = mmss(k * D.dt_min);
+  drawBody(); drawCharts();
+}
+function drawAll() { if (!D) return; drawParams(); drawMetrics(); draw(); }
+
+function stop() { if (timer) { clearInterval(timer); timer = null; } document.getElementById("play").textContent = "Play"; }
+function play() {
+  if (timer) return stop();
+  const n = D.patients[pi].runs[ctl].bis.length;
+  if (k >= n - 1) k = 0;
+  document.getElementById("play").textContent = "Pause";
+  timer = setInterval(() => { k += 1; if (k >= n - 1) { k = n - 1; stop(); } draw(); }, 45);
+}
+
+fetch("propofol-infusion-data.json").then(r => r.json()).then(data => {
+  D = data;
+  const sel = document.getElementById("patient");
+  sel.innerHTML = D.patients.map((p, i) => `<option value="${i}">${i + 1}. ${p.label}</option>`).join("");
+  const n = D.patients[0].runs.feedback.bis.length;
+  const range = document.getElementById("time");
+  range.max = n - 1;
+  k = 0;
+  sel.addEventListener("change", () => { pi = +sel.value; drawAll(); });
+  document.querySelectorAll("[data-ctl]").forEach(b => b.addEventListener("click", () => {
+    ctl = b.dataset.ctl;
+    document.querySelectorAll("[data-ctl]").forEach(c => c.setAttribute("aria-pressed", c === b));
+    drawAll();
+  }));
+  range.addEventListener("input", () => { stop(); k = +range.value; draw(); });
+  document.getElementById("play").addEventListener("click", play);
+  document.getElementById("status").hidden = true;
+  document.getElementById("app").hidden = false;
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (hash.has("patient")) { pi = Math.max(0, Math.min(D.patients.length - 1, +hash.get("patient") - 1)); sel.value = pi; }
+  k = hash.has("t") ? Math.round(+hash.get("t") / D.dt_min) : 90;
+  syncTheme(); drawAll();
+}).catch(err => { document.getElementById("status").textContent = "Could not load the recorded cases: " + err; });
+
+syncTheme();
+try {
+  if (window.parent !== window) new MutationObserver(syncTheme).observe(window.parent.document.documentElement, {attributes: true, attributeFilter: ["class"]});
+} catch (e) { /* cross-origin parent */ }
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncTheme);
+})();
+</script>
+</body>
+</html>
