@@ -1404,3 +1404,17 @@ iframe {
   .tile-coding-plane > div > div { height: 1080px; }
   .tile-coding-learn > div > div { height: 1135px; }
 }
+
+/* Propofol infusion replay (Parametric and Approximate Controllers): two
+   columns down to an iframe of 620px, then the panels stack. */
+.propofol-infusion-replay > div > div {
+  height: 610px;
+  padding-bottom: 0 !important;
+  width: 100% !important;
+}
+@media (max-width: 767px) { .propofol-infusion-replay > div > div { height: 660px; } }
+@media (max-width: 644px) { .propofol-infusion-replay > div > div { height: 1360px; } }
+@media (max-width: 544px) { .propofol-infusion-replay > div > div { height: 1230px; } }
+@media (max-width: 454px) { .propofol-infusion-replay > div > div { height: 1110px; } }
+@media (max-width: 399px) { .propofol-infusion-replay > div > div { height: 1070px; } }
+@media (max-width: 364px) { .propofol-infusion-replay > div > div { height: 1090px; } }

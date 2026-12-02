@@ -66,6 +66,20 @@
       "subdir": "emscripten-wasm32"
     },
     {
+      "name": "matplotlib-inline",
+      "version": "0.2.2",
+      "build": "pyh5ded981_1",
+      "filename_stem": "matplotlib-inline-0.2.2-pyh5ded981_1",
+      "filename": "matplotlib-inline-0.2.2-pyh5ded981_1.tar.gz",
+      "channel": "https://prefix.dev/conda-forge",
+      "depends": [
+        "python >=3.11",
+        "traitlets",
+        "python"
+      ],
+      "subdir": "noarch"
+    },
+    {
       "name": "cycler",
       "version": "0.12.1",
       "build": "pyhcf101f3_2",
@@ -468,19 +482,6 @@
         "pyodide-http",
         "python",
         "xeus-python-shell 0.8.1 pyh332efcf_0"
-      ],
-      "subdir": "noarch"
-    },
-    {
-      "name": "matplotlib-inline",
-      "version": "0.2.2",
-      "build": "pyhd8ed1ab_0",
-      "filename_stem": "matplotlib-inline-0.2.2-pyhd8ed1ab_0",
-      "filename": "matplotlib-inline-0.2.2-pyhd8ed1ab_0.tar.gz",
-      "channel": "https://prefix.dev/conda-forge",
-      "depends": [
-        "python >=3.10",
-        "traitlets"
       ],
       "subdir": "noarch"
     },
