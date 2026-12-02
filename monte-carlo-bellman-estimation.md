@@ -167,7 +167,10 @@ model at the current parameters. For a linear model they are the basis
 functions, and the condition is the sampled Galerkin condition. The targets
 $y_i$ are held fixed during the fit, so the gradient differentiates only
 $v(s_i;\boldsymbol\theta)$ and never the operator. This is the
-**semi-gradient** of temporal difference learning. The least-squares
+**semi-gradient** of temporal difference learning. Because the targets change
+from one fit to the next, the sequence of fits is not gradient descent on a
+single loss; {cite:t}`barnard1993temporal` showed early that the
+temporal-difference update is not the gradient of any objective function. The least-squares
 criterion of {ref}`sec-wr-conditions`, Bellman residual minimization, would
 instead minimize $\sum_i \big(v(s_i;\boldsymbol\theta) - (\Bellman v(\cdot;\boldsymbol\theta))(s_i)\big)^2$
 with the same parameters on both sides. Its test functions,
@@ -1330,8 +1333,12 @@ Each fit grows the trees from scratch, a cold start, and runs to completion,
 since tree construction has no incremental form. A tree with a fixed
 partition is an averager, so the convergence theorem of the
 [previous chapter](approximate-bellman-equations.md#sec-abe-averagers) applies once
-the partitions stop changing, and trees take high-dimensional inputs without
-feature design. {cite:t}`riedmiller2005neural` replaced the ensemble by a
+the partitions stop changing. The paper also uses KD-trees and totally
+randomized trees, whose splits do not depend on the targets; for these it
+builds the trees at the first iteration, freezes their structure, and refits
+only the leaf values, which are the one thing carried over from fit to fit
+and which make the convergence theorem apply. Trees take high-dimensional
+inputs without feature design. {cite:t}`riedmiller2005neural` replaced the ensemble by a
 neural network $q(s,a;\boldsymbol\theta)$, which interpolates smoothly across
 the state-action space, and fitted it by gradient descent (RProp, chosen for
 its insensitivity to hyperparameters) until the loss stopped decreasing. The

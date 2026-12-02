@@ -233,7 +233,11 @@ modèle aux paramètres courants. Pour un modèle linéaire, ce sont les fonctio
 de base, et la condition est la condition de Galerkin échantillonnée. Les
 cibles $y_i$ sont maintenues fixes pendant l'ajustement, de sorte que le
 gradient ne dérive que $v(s_i;\boldsymbol\theta)$ et jamais l'opérateur. C'est
-le **semi-gradient** de l'apprentissage par différence temporelle. Le critère
+le **semi-gradient** de l'apprentissage par différence temporelle. Comme les
+cibles changent d'un ajustement au suivant, la suite des ajustements n'est pas
+une descente de gradient sur une seule fonction de perte;
+{cite:t}`barnard1993temporal` a montré très tôt que la mise à jour par
+différence temporelle n'est le gradient d'aucune fonction objectif. Le critère
 des moindres carrés de {ref}`sec-wr-conditions`, la minimisation du résidu de
 Bellman, minimiserait plutôt
 $\sum_i \big(v(s_i;\boldsymbol\theta) - (\Bellman v(\cdot;\boldsymbol\theta))(s_i)\big)^2$

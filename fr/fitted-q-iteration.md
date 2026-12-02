@@ -139,7 +139,12 @@ démarrage à froid, et va jusqu'au bout, puisque la construction d'un arbre
 n'a pas de forme incrémentale. Un arbre à partition fixe est un moyenneur, de
 sorte que le théorème de convergence du
 [chapitre sur les méthodes de valeur ajustées](approximate-bellman-equations.md)
-s'applique dès que les partitions cessent de changer, et les arbres acceptent
+s'applique dès que les partitions cessent de changer. L'article emploie aussi
+des arbres KD et des arbres totalement aléatoires, dont les coupures ne
+dépendent pas des cibles; pour ceux-ci, il construit les arbres à la première
+itération, fige leur structure et ne réajuste que les valeurs des feuilles,
+seule chose transmise d'un ajustement au suivant, ce qui permet d'appliquer le
+théorème de convergence. Les arbres acceptent
 des entrées de grande dimension sans conception de caractéristiques.
 {cite:t}`riedmiller2005neural` a remplacé l'ensemble par un réseau de neurones
 $q(s,a;\boldsymbol\theta)$, qui interpole de façon lisse sur l'espace
@@ -907,7 +912,7 @@ suivant.
 
 | **Algorithme** | **Approximateur** | **Cible** | **Budget d'ajustement** | **Initialisation** | **Données** | **Correction du biais** |
 |:--------------|:-----------------|:-----------|:---------------|:-------------------|:---------|:-------------|
-| FQI {cite}`ernst2005tree` | Arbres extrêmement aléatoires | Maximum strict | Complet | À froid | Lot fixe | Aucune |
+| FQI {cite}`ernst2005tree` | Arbres extrêmement aléatoires | Maximum strict | Complet | À froid (coupures figées pour les arbres KD et totalement aléatoires) | Lot fixe | Aucune |
 | NFQI {cite}`riedmiller2005neural` | Réseau de neurones | Maximum strict | Complet | À chaud | Lot fixe | Aucune |
 | Q-learning {cite}`watkins1989learning` | Quelconque | Maximum strict | $K=1$ | À chaud | Une transition | Aucune |
 | DQN {cite}`mnih2013atari` | Réseau profond | Maximum strict | $K=1$ | À chaud | Tampon de rejeu | Aucune |

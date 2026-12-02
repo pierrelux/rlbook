@@ -233,7 +233,7 @@ the target function and loss control the second.
 
 | **Algorithm** | **Approximator** | **Target $g$** | **Fit budget** | **Init** | **Data** | **Bias fix** |
 |:--------------|:-----------------|:---------------|:---------------|:---------|:---------|:-------------|
-| FQI {cite}`ernst2005tree` | Extra trees | Hard max | Full ($K=\infty$) | Cold | Fixed batch | Frozen splits (averager) |
+| FQI {cite}`ernst2005tree` | Extra trees | Hard max | Full ($K=\infty$) | Cold (splits frozen for KD-trees and totally randomized trees) | Fixed batch | None |
 | NFQI {cite}`riedmiller2005neural` | Neural net | Hard max | Full ($K=\infty$) | Warm | Fixed batch | None |
 | Q-learning {cite}`watkins1989learning` | Any | Hard max | $K=1$ | Warm | $B=1$ | None |
 | DQN {cite}`mnih2013atari` | Deep net | Hard max | $K$ steps (target net) | Warm | Replay buffer | None |
