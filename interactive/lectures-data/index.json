@@ -5,7 +5,7 @@
   "fr": "Automne 2026"
  },
  "folder_url": "https://drive.google.com/drive/folders/1iwN-j6IJP9l8EOkXrcxy4DpWRNcTixr8",
- "updated": "2026-11-30",
+ "updated": "2026-12-01",
  "lectures": [
   {
    "date": "2026-11-30",
@@ -33,9 +33,9 @@
     }
    ],
    "drive": "https://drive.google.com/file/d//view",
-   "duration_ms": 6792670,
+   "duration_ms": 5885106,
    "thumb": "2026-11-30.jpg",
-   "paragraphs": 155,
+   "paragraphs": 133,
    "cleaned": true,
    "tldr": [
     {
@@ -43,7 +43,7 @@
       "en": "Fitted value iteration",
       "fr": "L'itération de valeur ajustée"
      },
-     "p": 7,
+     "p": 5,
      "exam": true
     },
     {
@@ -51,7 +51,7 @@
       "en": "A sequence of regressions, not one regression",
       "fr": "Une suite de régressions, pas une seule régression"
      },
-     "p": 15,
+     "p": 13,
      "exam": true
     },
     {
@@ -59,7 +59,7 @@
       "en": "The Monte Carlo Bellman operator",
       "fr": "L'opérateur de Bellman Monte Carlo"
      },
-     "p": 31,
+     "p": 27,
      "exam": true
     },
     {
@@ -67,7 +67,7 @@
       "en": "Maximization bias",
       "fr": "Le biais de maximisation"
      },
-     "p": 52,
+     "p": 48,
      "exam": true
     },
     {
@@ -75,7 +75,7 @@
       "en": "FQI on a fixed batch",
       "fr": "FQI sur un lot de données fixe"
      },
-     "p": 65,
+     "p": 61,
      "exam": false
     },
     {
@@ -83,7 +83,7 @@
       "en": "The three levers of the fitted template",
       "fr": "Les trois leviers du gabarit ajusté"
      },
-     "p": 77,
+     "p": 73,
      "exam": true
     },
     {
@@ -91,7 +91,7 @@
       "en": "Double Q: select with one estimate, evaluate with the other",
       "fr": "Double Q : sélectionner avec une estimation, évaluer avec l'autre"
      },
-     "p": 105,
+     "p": 85,
      "exam": true
     },
     {
@@ -99,7 +99,7 @@
       "en": "Amortized action optimization",
       "fr": "L'optimisation amortie des actions"
      },
-     "p": 115,
+     "p": 95,
      "exam": false
     },
     {
@@ -107,7 +107,7 @@
       "en": "The actor gradient and the critic operator",
       "fr": "Le gradient de l'acteur et l'opérateur du critique"
      },
-     "p": 125,
+     "p": 105,
      "exam": true
     },
     {
@@ -115,7 +115,7 @@
       "en": "Two timescales: the critic faster than the actor",
       "fr": "Deux échelles de temps : le critique plus rapide que l'acteur"
      },
-     "p": 129,
+     "p": 109,
      "exam": true
     },
     {
@@ -123,7 +123,7 @@
       "en": "SAC: fit a tractable policy to the Boltzmann policy",
       "fr": "SAC : ajuster une politique simple à la politique de Boltzmann"
      },
-     "p": 143,
+     "p": 122,
      "exam": true
     },
     {
@@ -131,7 +131,7 @@
       "en": "Q-learning as an extreme case of FQI",
       "fr": "Q-learning comme cas extrême de FQI"
      },
-     "p": 147,
+     "p": 125,
      "exam": true
     },
     {
@@ -139,7 +139,7 @@
       "en": "Replay buffer, stop-gradient and target network",
       "fr": "Mémoire de rejeu, arrêt du gradient et réseau cible"
      },
-     "p": 152,
+     "p": 130,
      "exam": true
     }
    ]
