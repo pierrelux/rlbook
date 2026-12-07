@@ -119,7 +119,7 @@ $$
 $$
 
 Minimizing the trace of the gradient covariance with respect to $b(s_t)$ yields
-the variance-minimizing baseline
+the variance-minimizing baseline {cite}`greensmith2004variance,peters2008reinforcement`
 
 $$
 b^*(s_t) = \frac{\mathbb{E}_{a_t \mid s_t}\big[\|\nabla_{\boldsymbol{w}}\log\pi_{\boldsymbol{w}}(a_t \mid s_t)\|^2 G_t\big]}{\mathbb{E}_{a_t \mid s_t}\big[\|\nabla_{\boldsymbol{w}}\log\pi_{\boldsymbol{w}}(a_t \mid s_t)\|^2\big]}.
@@ -132,6 +132,33 @@ a parametric value function $v(s; \boldsymbol{\theta})$ onto sampled returns
 $v^*$). Replacing $G_t$ in {prf:ref}`reinforce` with $G_t - v(s_t; \boldsymbol{\theta})$
 gives REINFORCE with a baseline, where $G_t - v(s_t; \boldsymbol{\theta})$ is a
 Monte Carlo estimate of the **advantage** $A^{\pi}(s_t, a_t) = q^{\pi}(s_t, a_t) - v^{\pi}(s_t)$.
+
+A learned value function is not the only baseline. When several trajectories
+can be sampled from the same start state, the returns of the other samples
+provide one. A language model fine-tuned with reinforcement learning is the
+main current example. Its policy $\pi_{\boldsymbol{w}}(a_t \mid s_t)$ is the
+next-token distribution, the state $s_t$ is the prompt followed by the tokens
+generated so far, and the dynamics are deterministic: they append the chosen
+token $a_t$ to $s_t$. The reward $r(s_T)$ arrives only when the response ends,
+so every reward-to-go $G_t$ equals $r(s_T)$. For one prompt, draw $K \ge 2$
+responses $\tau_1, \ldots, \tau_K$ with rewards $R_1, \ldots, R_K$. The
+**leave-one-out** baseline for response $i$ averages the other rewards,
+
+$$
+b_i = \frac{1}{K-1}\sum_{j \neq i} R_j,
+$$
+
+and the estimator $\frac{1}{K}\sum_{i}(R_i - b_i)\sum_t \nabla_{\boldsymbol{w}}
+\log \pi_{\boldsymbol{w}}(a_{i,t} \mid s_{i,t})$ is unbiased, because $b_i$ is
+independent of $\tau_i$ given the prompt {cite}`kool2019buy,ahmadian2024back`.
+This is RLOO (REINFORCE leave-one-out). Group relative policy optimization
+(GRPO) {cite}`shao2024deepseekmath` instead subtracts the mean of all $K$
+rewards, including $R_i$, and divides by their sample standard deviation; it
+then plugs this group-normalized advantage into the clipped PPO surrogate
+derived below. Subtracting the mean of all $K$ rewards gives $(K-1)/K$ times
+the RLOO advantage, so it changes only the scale. Dividing by the sample
+standard deviation, which depends on $R_i$, makes the GRPO estimate biased.
+Neither method trains a critic.
 
 ## Generalized Advantage Estimation
 

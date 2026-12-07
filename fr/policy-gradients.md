@@ -247,7 +247,7 @@ $$
 b^*(s_t) = \frac{\mathbb{E}_{a_t|s_t}\left[\|\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\|^2 G_t\right]}{\mathbb{E}_{a_t|s_t}\left[\|\nabla_{\boldsymbol{w}}\log \pi_{\boldsymbol{w}}(a_t|s_t)\|^2\right]}
 $$
 
-C'est la référence optimale exacte : une moyenne pondérée des rendements dont les poids sont les normes au carré de la fonction de score. En pratique, on traite cette norme au carré comme à peu près constante d'une action à l'autre en un état donné, ce qui mène au choix plus simple et largement répandu :
+C'est la référence optimale exacte {cite}`greensmith2004variance,peters2008reinforcement` : une moyenne pondérée des rendements dont les poids sont les normes au carré de la fonction de score. En pratique, on traite cette norme au carré comme à peu près constante d'une action à l'autre en un état donné, ce qui mène au choix plus simple et largement répandu :
 
 $$
 b(s_t) \approx \mathbb{E}[G_t|s_t] = v^{\pi_{\boldsymbol{w}}}(s_t)
@@ -316,6 +316,14 @@ Aujourd'hui, pour mettre en œuvre cet algorithme, on utilise toujours des mini-
 ```
 
 La fonction de valeur est entraînée en régressant directement les états sur leurs rendements de Monte-Carlo échantillonnés $G$. La normalisation des avantages (étape 2.5) ne fait pas partie de la dérivation de la référence optimale, mais elle améliore l'optimisation en pratique et est courante dans les implémentations modernes.
+
+Une fonction de valeur apprise n'est pas la seule référence possible. Lorsqu'on peut échantillonner plusieurs trajectoires à partir du même état initial, les rendements des autres échantillons en fournissent une. Un modèle de langue ajusté par apprentissage par renforcement en est aujourd'hui le principal exemple. Sa politique $\pi_{\boldsymbol{w}}(a_t \mid s_t)$ est la loi du jeton suivant, l'état $s_t$ est l'invite suivie des jetons déjà produits, et la dynamique est déterministe : elle ajoute le jeton choisi $a_t$ à $s_t$. La récompense $r(s_T)$ n'arrive qu'à la fin de la réponse, de sorte que chaque rendement à venir $G_t$ vaut $r(s_T)$. Pour une invite donnée, tirons $K \ge 2$ réponses $\tau_1, \ldots, \tau_K$ de récompenses $R_1, \ldots, R_K$. La référence **par exclusion** de la réponse $i$ est la moyenne des autres récompenses,
+
+$$
+b_i = \frac{1}{K-1}\sum_{j \neq i} R_j,
+$$
+
+et l'estimateur $\frac{1}{K}\sum_{i}(R_i - b_i)\sum_t \nabla_{\boldsymbol{w}} \log \pi_{\boldsymbol{w}}(a_{i,t} \mid s_{i,t})$ est sans biais, car $b_i$ est indépendante de $\tau_i$ sachant l'invite {cite}`kool2019buy,ahmadian2024back`. C'est la méthode RLOO (REINFORCE avec exclusion d'un échantillon). L'optimisation de politique relative au groupe (GRPO) {cite}`shao2024deepseekmath` soustrait plutôt la moyenne des $K$ récompenses, $R_i$ comprise, et divise par leur écart-type empirique ; elle insère ensuite cet avantage normalisé par groupe dans l'objectif écrêté de PPO présenté plus loin. Soustraire la moyenne des $K$ récompenses donne $(K-1)/K$ fois l'avantage de RLOO, ce qui ne change que l'échelle. Diviser par l'écart-type empirique, qui dépend de $R_i$, rend l'estimation de GRPO biaisée. Aucune de ces deux méthodes n'entraîne de critique.
 
 ### Estimation généralisée de l'avantage
 

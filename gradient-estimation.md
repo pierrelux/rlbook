@@ -112,6 +112,18 @@ $f(x) + c$ adds $c^2 \operatorname{Var}(\nabla_\theta \log p(x; \theta))$ to the
 variance of the score-function estimator, which is why score-function methods
 rely heavily on baselines in [Policy Gradients and Actor-Critic](policy-gradients.md).
 
+The likelihood ratio method grew out of discrete-event simulation and
+stochastic optimization. Rubinstein developed it as the score function method
+{cite}`rubinstein1993discrete`, Glynn analyzed it for stochastic systems
+{cite}`glynn1990likelihood`, and L'Écuyer showed that the likelihood ratio,
+score function and infinitesimal perturbation analysis (pathwise) estimators
+are special cases of one derivation {cite}`lecuyer1990unified`. Williams
+introduced the same estimator to reinforcement learning as REINFORCE
+{cite}`williams1992reinforce`; {cite}`mohamed2020monte` survey its use in
+machine learning. In [Policy Gradients and Actor-Critic](policy-gradients.md),
+$x$ becomes a whole trajectory, and because the dynamics do not depend on the
+policy parameters, they drop out of $\nabla \log p$.
+
 ## The Reparameterization Trick
 
 Express $x$ as a deterministic map of parameter-free base noise
@@ -124,7 +136,15 @@ $$
 For a Gaussian $\mathcal{N}(\boldsymbol{\mu}, \boldsymbol{\Sigma})$, this is
 $\boldsymbol{x} = \boldsymbol{\mu} + \boldsymbol{\Sigma}^{1/2}\boldsymbol{\epsilon}$
 with $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ (and
-$x = \mu + \sigma\epsilon$ in 1D). Substituting $x = g(\epsilon, \theta)$ moves
+$x = \mu + \sigma\epsilon$ in 1D). The same construction applies to any
+**location-scale family**, whose members are the laws of $\mu + \sigma\epsilon$
+for one fixed base law of $\epsilon$: the Gaussian, Laplace, logistic, Cauchy
+and Student-$t$ (fixed degrees of freedom) families all qualify. Membership in
+the exponential family is neither necessary nor sufficient: the Laplace and
+Cauchy families are location-scale but not exponential families, and the gamma
+family with unknown shape is an exponential family that is not location-scale.
+For such laws, $g$ is an inverse CDF or another sampler, whose derivative in
+$\theta$ may require implicit differentiation. Substituting $x = g(\epsilon, \theta)$ moves
 $\theta$ into the integrand, giving the **reparameterization (pathwise)
 estimator**:
 

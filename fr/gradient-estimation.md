@@ -117,6 +117,8 @@ $$
 \frac{d}{d\theta}J(\theta) = \mathbb{E}_{x \sim p(x;\theta)}\left[f(x,\theta)\frac{\partial \log p(x;\theta)}{\partial \theta} + \frac{\partial f(x,\theta)}{\partial \theta}\right]
 $$
 
+La méthode du rapport de vraisemblance est issue de la simulation à événements discrets et de l'optimisation stochastique. Rubinstein l'a développée sous le nom de méthode de la fonction de score {cite}`rubinstein1993discrete`, Glynn l'a analysée pour les systèmes stochastiques {cite}`glynn1990likelihood`, et L'Écuyer a montré que les estimateurs par rapport de vraisemblance, par fonction de score et par analyse de perturbation infinitésimale (trajectoriels) sont des cas particuliers d'une même dérivation {cite}`lecuyer1990unified`. Williams a introduit le même estimateur en apprentissage par renforcement sous le nom de REINFORCE {cite}`williams1992reinforce` ; {cite}`mohamed2020monte` passent en revue son usage en apprentissage automatique. Dans [Gradients de politique et acteur-critique](policy-gradients.md), $x$ devient une trajectoire entière et, comme la dynamique ne dépend pas des paramètres de la politique, elle disparaît de $\nabla \log p$.
+
 
 ### L'astuce de reparamétrisation
 
@@ -146,6 +148,8 @@ x = \mu + \sigma \epsilon, \quad \epsilon \sim \mathcal{N}(0,1)
 $$
 
 où $\sigma = \sqrt{\sigma^2}$ est l'écart-type (la racine carrée de la variance).
+
+La même construction s'applique à toute **famille de position et d'échelle**, dont les membres sont les lois de $\mu + \sigma\epsilon$ pour une loi de base fixe de $\epsilon$ : les familles gaussienne, de Laplace, logistique, de Cauchy et de Student (à degrés de liberté fixés) en font partie. L'appartenance à la famille exponentielle n'est ni nécessaire ni suffisante : les familles de Laplace et de Cauchy sont de position et d'échelle sans être des familles exponentielles, et la famille gamma à paramètre de forme inconnu est une famille exponentielle qui n'est pas de position et d'échelle. Pour de telles lois, $g$ est l'inverse de la fonction de répartition ou un autre échantillonneur, dont la dérivée en $\theta$ peut demander une différentiation implicite.
 
 
 
