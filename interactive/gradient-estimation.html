@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Score function vs. reparameterization</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Newsreader:ital,opsz,wght@1,6..72,400&display=swap">
+<style>
+  :root {
+    --ink:#1b2430; --muted:#5c6874; --rule:#d2d9d7; --soft:#f4f7f6; --raised:#ffffff;
+    --structure:#2f6f8f; --structure-soft:#e2edf1;
+    --blue:#0072b2; --orange:#d55e00; --green:#009e73; --purple:#b5578f; --gold:#b8860b;
+    --pos:#009e73; --neg:#d55e00;
+    color-scheme:light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ink:#edf1f1; --muted:#a8b2b9; --rule:#34434d; --soft:#121b22; --raised:#1b2430;
+      --structure:#7fb3cf; --structure-soft:#1f3540;
+      --blue:#56b4e9; --orange:#e69f00; --green:#5fd0a8; --purple:#e19ac4; --gold:#e0b64a;
+      --pos:#5fd0a8; --neg:#f08a5d;
+      color-scheme:dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ink:#edf1f1; --muted:#a8b2b9; --rule:#34434d; --soft:#121b22; --raised:#1b2430;
+    --structure:#7fb3cf; --structure-soft:#1f3540;
+    --blue:#56b4e9; --orange:#e69f00; --green:#5fd0a8; --purple:#e19ac4; --gold:#e0b64a;
+    --pos:#5fd0a8; --neg:#f08a5d;
+    color-scheme:dark;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:transparent; }
+  body { color:var(--ink); font:14px/1.45 "IBM Plex Sans", system-ui, -apple-system, sans-serif; }
+  main { max-width:900px; margin:auto; padding:10px 12px 12px; }
+  .lead { margin:0 0 9px; color:var(--ink); }
+  .lead i, .read i, .panel h2 i, .slider i { font-family:"Newsreader", Georgia, serif; font-style:italic; font-size:1.06em; }
+  .row { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:0 0 8px; }
+  .lab { font-size:12px; color:var(--muted); margin-right:2px; }
+  button { font:inherit; font-size:13px; color:var(--ink); background:transparent; border:1px solid var(--rule);
+           border-radius:5px; padding:5px 10px; min-height:32px; cursor:pointer; transition:border-color .15s, background .15s; }
+  button:hover { border-color:var(--structure); }
+  button[aria-pressed=true] { background:var(--structure-soft); border-color:var(--structure); font-weight:600; }
+  button:focus-visible, input:focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
+  .group { display:inline-flex; flex-wrap:wrap; align-items:center; }
+  .group button { border-radius:0; margin-left:-1px; }
+  .group button:first-of-type { border-radius:5px 0 0 5px; margin-left:0; }
+  .group button:last-of-type { border-radius:0 5px 5px 0; }
+  .slider { display:flex; align-items:center; gap:7px; font-size:13px; color:var(--muted); }
+  .slider input { width:120px; accent-color:var(--structure); }
+  output { color:var(--ink); font:500 12.5px "IBM Plex Mono", ui-monospace, monospace; min-width:3.1em; display:inline-block; text-align:right; }
+  label.check { display:inline-flex; gap:6px; align-items:center; font-size:13px; color:var(--muted); cursor:pointer; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:9px; }
+  @media (max-width:640px) { .grid2 { grid-template-columns:1fr; } }
+  .panel { border:1px solid var(--rule); border-radius:6px; padding:7px 9px 6px; background:var(--raised); }
+  .panel h2 { font-size:12.5px; font-weight:600; color:var(--ink); margin:0 0 2px; display:flex; justify-content:space-between; align-items:baseline; gap:6px; }
+  .panel h2 span.sub { font-weight:400; font-size:11.5px; color:var(--muted); }
+  svg { display:block; width:100%; height:auto; overflow:visible; }
+  .legend { display:flex; flex-wrap:wrap; gap:3px 12px; font-size:11.5px; color:var(--muted); margin-top:3px; }
+  .sw { display:inline-block; width:12px; height:3px; vertical-align:middle; margin-right:4px; border-radius:2px; }
+  .dot-sw { display:inline-block; width:8px; height:8px; border-radius:50%; vertical-align:middle; margin-right:4px; }
+  .read { margin:6px 0 0; padding:7px 10px; border-left:3px solid var(--structure); background:var(--soft); border-radius:0 5px 5px 0; font-size:13.5px; min-height:42px; }
+  .read.warn { border-left-color:var(--orange); }
+  .read.good { border-left-color:var(--green); }
+  .num { font-family:"IBM Plex Mono", ui-monospace, monospace; font-size:12.5px; }
+  .mono { font-family:"IBM Plex Mono", ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <p class="lead">
+    Two ways to differentiate <i>J</i>(<i>&theta;</i>) = &#x1D53C;<sub><i>x</i> ~ &#x1D4A9;(<i>&theta;</i>, <i>&sigma;</i><sup>2</sup>)</sub>[<i>f</i>(<i>x</i>)]:
+    reweight fixed samples (<b>change of measure</b>) or slide reparameterized samples along <i>f</i> (<b>change of variables</b>).
+  </p>
+
+  <div class="row">
+    <span class="lab">Objective <i>f</i>(<i>x</i>)</span>
+    <div class="group" id="fn-group">
+      <button data-fn="quad" aria-pressed="true">Quadratic</button>
+      <button data-fn="step" aria-pressed="false">Step (discontinuous)</button>
+      <button data-fn="osc" aria-pressed="false">Oscillatory</button>
+    </div>
+    <button id="play-btn" aria-pressed="true">Pause nudge</button>
+    <button id="resample-btn">Resample</button>
+  </div>
+
+  <div class="row">
+    <div class="slider">
+      <label for="theta-in"><i>&theta;</i></label>
+      <input id="theta-in" type="range" min="-1.4" max="1.4" step="0.05" value="0.65">
+      <output id="theta-out">0.65</output>
+    </div>
+    <div class="slider">
+      <label for="shift-in">Shift <i>c</i> in <i>f</i>(<i>x</i>) + <i>c</i></label>
+      <input id="shift-in" type="range" min="-3.0" max="3.0" step="0.2" value="0.0">
+      <output id="shift-out">+0.0</output>
+    </div>
+    <label class="check"><input id="base-in" type="checkbox"> Subtract baseline <i>b</i> = <i>f&#x0304;</i></label>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <h2>Likelihood ratio (score function) <span class="sub">fixed <i>x</i><sub>i</sub>, changing weights</span></h2>
+      <svg id="svg-sf" viewBox="0 0 410 250" aria-label="Score function estimator visualization"></svg>
+      <div class="legend">
+        <span><i class="dot-sw" style="background:var(--pos)"></i>positive weight (<i>f</i> &minus; <i>b</i>)&nabla;log <i>p</i> &gt; 0</span>
+        <span><i class="dot-sw" style="background:var(--neg)"></i>negative weight</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Reparameterization (pathwise) <span class="sub">fixed <i>&epsilon;</i><sub>i</sub>, sliding <i>x</i><sub>i</sub> = <i>&theta;</i> + <i>&sigma;&epsilon;</i><sub>i</sub></span></h2>
+      <svg id="svg-rt" viewBox="0 0 410 250" aria-label="Reparameterization estimator visualization"></svg>
+      <div class="legend">
+        <span><i class="sw" style="background:var(--pos)"></i>positive slope <i>f</i>&prime;(<i>x</i><sub>i</sub>) &gt; 0</span>
+        <span><i class="sw" style="background:var(--neg)"></i>negative slope <i>f</i>&prime;(<i>x</i><sub>i</sub>) &lt; 0</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>200-trial estimator distribution (<i>N</i> = 32 samples per trial) <span class="sub">mean &plusmn; 1 SD vs. exact <i>J</i>&prime;(<i>&theta;</i>)</span></h2>
+    <svg id="svg-stats" viewBox="0 0 840 124" aria-label="Bias and variance comparison of estimators"></svg>
+  </div>
+
+  <p class="read" id="readout"></p>
+</main>
+
+<script>
+(() => {
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const SIGMA = 0.65;
+  const N_VIS = 16;
+  const N_TRIALS = 200;
+  const N_BATCH = 32;
+
+  function syncTheme() {
+    let dark = false;
+    try {
+      if (window.parent !== window && window.parent.document.documentElement.classList.contains("dark")) dark = true;
+      else if (window.parent === window && window.matchMedia("(prefers-color-scheme: dark)").matches) dark = true;
+    } catch (e) {
+      dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    }
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  }
+
+  // Seeded PRNG (mulberry32) + Box-Muller
+  function makeRng(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function randn(rng) {
+    const u1 = Math.max(1e-12, rng());
+    const u2 = rng();
+    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+  }
+
+  const st = {
+    fn: "quad",
+    theta0: 0.65,
+    theta: 0.65,
+    shift: 0.0,
+    useBaseline: false,
+    playing: true,
+    seed: 17,
+    phase: 0,
+    visEps: [],
+    visFixedX: [],
+    trialsEps: [],
+  };
+
+  function resample() {
+    const rng = makeRng(st.seed++);
+    // Stratified-ish visual particles for clean readability
+    st.visEps = [];
+    for (let i = 0; i < N_VIS; i++) {
+      let z = randn(rng);
+      z = Math.max(-2.1, Math.min(2.1, z));
+      st.visEps.push(z);
+    }
+    st.visEps.sort((a, b) => a - b);
+    st.visFixedX = st.visEps.map(z => st.theta0 + SIGMA * z);
+
+    st.trialsEps = [];
+    for (let t = 0; t < N_TRIALS; t++) {
+      const row = new Float64Array(N_BATCH);
+      for (let i = 0; i < N_BATCH; i++) row[i] = randn(rng);
+      st.trialsEps.push(row);
+    }
+  }
+
+  // Objective definitions and exact analytical J'(theta)
+  function evalF(x, fn, shift) {
+    if (fn === "quad") return 0.55 * x * x + shift;
+    if (fn === "step") return (x >= 0.4 ? 1.6 : 0.0) + shift;
+    // osc: 0.65 * sin(5.2 * x) + 0.35 * x
+    return 0.65 * Math.sin(5.2 * x) + 0.35 * x + shift;
+  }
+  function evalDF(x, fn) {
+    if (fn === "quad") return 1.1 * x;
+    if (fn === "step") return 0.0; // zero almost everywhere
+    return 0.65 * 5.2 * Math.cos(5.2 * x) + 0.35;
+  }
+  function exactGrad(theta, fn) {
+    if (fn === "quad") return 1.1 * theta;
+    if (fn === "step") {
+      // d/dtheta [1.6 * P(X >= 0.4)] = 1.6 * N(0.4; theta, sigma^2)
+      const z = (0.4 - theta) / SIGMA;
+      return 1.6 * Math.exp(-0.5 * z * z) / (SIGMA * Math.sqrt(2 * Math.PI));
+    }
+    // E[0.65*sin(5.2*(theta + sigma*eps)) + 0.35*(theta + sigma*eps)]
+    // = 0.65 * exp(-0.5 * (5.2*sigma)^2) * sin(5.2*theta) + 0.35*theta
+    const w = 5.2;
+    return 0.65 * w * Math.exp(-0.5 * w * w * SIGMA * SIGMA) * Math.cos(w * theta) + 0.35;
+  }
+
+  function normPdf(x, mu, sig) {
+    const z = (x - mu) / sig;
+    return Math.exp(-0.5 * z * z) / (sig * Math.sqrt(2 * Math.PI));
+  }
+
+  function el(tag, attrs = {}, text) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  // Coordinate mapping for 410x250 panels
+  const XMIN = -2.8, XMAX = 2.8;
+  const PAD = { l: 34, r: 12, t: 16, b: 46 };
+  const PW = 410 - PAD.l - PAD.r;
+  const PH = 250 - PAD.t - PAD.b;
+
+  function xToPx(x) { return PAD.l + ((x - XMIN) / (XMAX - XMIN)) * PW; }
+  function yBounds() {
+    const c = st.shift;
+    if (st.fn === "quad") return [Math.min(-0.6, c - 0.6), Math.max(3.6, c + 3.6)];
+    if (st.fn === "step") return [Math.min(-0.5, c - 0.5), Math.max(2.3, c + 2.3)];
+    return [Math.min(-1.8, c - 1.8), Math.max(2.2, c + 2.2)];
+  }
+  function yToPx(y, ymin, ymax) {
+    return PAD.t + (1 - (y - ymin) / (ymax - ymin)) * PH;
+  }
+
+  function drawAxesAndCurve(svg, ymin, ymax, isReparam) {
+    svg.innerHTML = "";
+    const y0 = yToPx(0, ymin, ymax);
+    const axisY = PAD.t + PH;
+
+    // Subtle grid + zero line
+    if (ymin < 0 && ymax > 0) {
+      svg.appendChild(el("line", {
+        x1: PAD.l, y1: y0, x2: PAD.l + PW, y2: y0,
+        stroke: "var(--rule)", "stroke-width": 1, "stroke-dasharray": "3 3"
+      }));
+    }
+    svg.appendChild(el("line", { x1: PAD.l, y1: axisY, x2: PAD.l + PW, y2: axisY, stroke: "var(--rule)", "stroke-width": 1.2 }));
+    svg.appendChild(el("line", { x1: PAD.l, y1: PAD.t, x2: PAD.l, y2: axisY, stroke: "var(--rule)", "stroke-width": 1 }));
+
+    // X ticks
+    for (const xv of [-2, -1, 0, 1, 2]) {
+      const px = xToPx(xv);
+      svg.appendChild(el("line", { x1: px, y1: axisY, x2: px, y2: axisY + 4, stroke: "var(--muted)", "stroke-width": 1 }));
+      svg.appendChild(el("text", {
+        x: px, y: axisY + 15, "text-anchor": "middle", fill: "var(--muted)", "font-size": 10.5, class: "mono"
+      }, String(xv)));
+    }
+
+    // Y ticks (min, 0, max)
+    const yTicks = [ymin, 0, ymax].filter((v, idx, arr) => idx === 0 || Math.abs(v - arr[idx - 1]) > 0.4);
+    for (const yv of yTicks) {
+      const py = yToPx(yv, ymin, ymax);
+      if (py < PAD.t - 2 || py > axisY + 2) continue;
+      svg.appendChild(el("text", {
+        x: PAD.l - 5, y: py + 3.5, "text-anchor": "end", fill: "var(--muted)", "font-size": 10, class: "mono"
+      }, yv.toFixed(1)));
+    }
+
+    // Shaded Gaussian density p(x; theta) sitting on axisY
+    const densHeight = 36;
+    const peak = normPdf(0, 0, SIGMA);
+    let dFill = `M ${xToPx(XMIN).toFixed(1)} ${axisY}`;
+    let dStroke = "";
+    for (let i = 0; i <= 110; i++) {
+      const x = XMIN + (i / 110) * (XMAX - XMIN);
+      const px = xToPx(x);
+      const py = axisY - (normPdf(x, st.theta, SIGMA) / peak) * densHeight;
+      dFill += ` L ${px.toFixed(1)} ${py.toFixed(1)}`;
+      dStroke += (i === 0 ? "M " : " L ") + `${px.toFixed(1)} ${py.toFixed(1)}`;
+    }
+    dFill += ` L ${xToPx(XMAX).toFixed(1)} ${axisY} Z`;
+    svg.appendChild(el("path", { d: dFill, fill: "var(--structure)", "fill-opacity": 0.14 }));
+    svg.appendChild(el("path", { d: dStroke, fill: "none", stroke: "var(--structure)", "stroke-width": 1.4, "stroke-opacity": 0.7 }));
+
+    // Reference dashed theta0 density if nudging
+    if (Math.abs(st.theta - st.theta0) > 0.02) {
+      let dRef = "";
+      for (let i = 0; i <= 90; i++) {
+        const x = XMIN + (i / 90) * (XMAX - XMIN);
+        const px = xToPx(x);
+        const py = axisY - (normPdf(x, st.theta0, SIGMA) / peak) * densHeight;
+        dRef += (i === 0 ? "M " : " L ") + `${px.toFixed(1)} ${py.toFixed(1)}`;
+      }
+      svg.appendChild(el("path", { d: dRef, fill: "none", stroke: "var(--muted)", "stroke-width": 1, "stroke-dasharray": "3 3", "stroke-opacity": 0.6 }));
+    }
+
+    // Theta marker
+    const thPx = xToPx(st.theta);
+    svg.appendChild(el("line", { x1: thPx, y1: PAD.t, x2: thPx, y2: axisY, stroke: "var(--structure)", "stroke-width": 1.1, "stroke-dasharray": "4 3", "stroke-opacity": 0.65 }));
+    svg.appendChild(el("text", { x: thPx, y: PAD.t - 4, "text-anchor": "middle", fill: "var(--structure)", "font-size": 11, "font-weight": 600 }, "θ"));
+
+    // Objective f(x) curve
+    if (st.fn === "step") {
+      const yL = yToPx(evalF(-1, "step", st.shift), ymin, ymax);
+      const yR = yToPx(evalF(1, "step", st.shift), ymin, ymax);
+      const xJump = xToPx(0.4);
+      svg.appendChild(el("line", { x1: xToPx(XMIN), y1: yL, x2: xJump, y2: yL, stroke: "var(--ink)", "stroke-width": 2 }));
+      svg.appendChild(el("line", { x1: xJump, y1: yR, x2: xToPx(XMAX), y2: yR, stroke: "var(--ink)", "stroke-width": 2 }));
+      svg.appendChild(el("line", { x1: xJump, y1: yL, x2: xJump, y2: yR, stroke: "var(--muted)", "stroke-width": 1, "stroke-dasharray": "3 3" }));
+      svg.appendChild(el("circle", { cx: xJump, cy: yL, r: 3.2, fill: "var(--raised)", stroke: "var(--ink)", "stroke-width": 1.6 }));
+      svg.appendChild(el("circle", { cx: xJump, cy: yR, r: 3.2, fill: "var(--ink)" }));
+    } else {
+      let path = "";
+      for (let i = 0; i <= 160; i++) {
+        const x = XMIN + (i / 160) * (XMAX - XMIN);
+        const y = evalF(x, st.fn, st.shift);
+        const px = xToPx(x);
+        const py = Math.max(PAD.t - 6, Math.min(axisY + 6, yToPx(y, ymin, ymax)));
+        path += (i === 0 ? "M " : " L ") + `${px.toFixed(1)} ${py.toFixed(1)}`;
+      }
+      svg.appendChild(el("path", { d: path, fill: "none", stroke: "var(--ink)", "stroke-width": 2 }));
+    }
+
+    // Reparameterization lower noise rail
+    if (isReparam) {
+      const railY = axisY + 31;
+      svg.appendChild(el("line", { x1: PAD.l + 18, y1: railY, x2: PAD.l + PW - 18, y2: railY, stroke: "var(--rule)", "stroke-width": 1.2 }));
+      svg.appendChild(el("text", { x: PAD.l, y: railY + 3.5, fill: "var(--muted)", "font-size": 10, class: "mono" }, "ε"));
+    } else {
+      svg.appendChild(el("text", { x: PAD.l + PW / 2, y: axisY + 34, "text-anchor": "middle", fill: "var(--muted)", "font-size": 10.5 }, "x (particles fixed; score weight changes)"));
+    }
+  }
+
+  function renderPanels() {
+    const [ymin, ymax] = yBounds();
+    const axisY = PAD.t + PH;
+
+    // 1. Score-function panel (fixed particles at visFixedX)
+    const svgSF = document.getElementById("svg-sf");
+    drawAxesAndCurve(svgSF, ymin, ymax, false);
+    const fVals = st.visFixedX.map(x => evalF(x, st.fn, st.shift));
+    const b = st.useBaseline ? fVals.reduce((a, v) => a + v, 0) / fVals.length : 0;
+
+    st.visFixedX.forEach((x, i) => {
+      if (x < XMIN + 0.05 || x > XMAX - 0.05) return;
+      const fx = fVals[i];
+      const score = (x - st.theta) / (SIGMA * SIGMA);
+      // Likelihood ratio p(x; theta)/p(x; theta0) to reflect moving density
+      const rho = Math.min(3.5, normPdf(x, st.theta, SIGMA) / Math.max(1e-6, normPdf(x, st.theta0, SIGMA)));
+      const contrib = (fx - b) * score * rho;
+      const px = xToPx(x);
+      const py = Math.max(PAD.t + 2, Math.min(axisY - 2, yToPx(fx, ymin, ymax)));
+      const col = contrib >= 0 ? "var(--pos)" : "var(--neg)";
+      const rad = Math.min(13, 2.6 + Math.sqrt(Math.abs(contrib)) * 2.4);
+
+      svgSF.appendChild(el("line", {
+        x1: px, y1: axisY, x2: px, y2: py,
+        stroke: col, "stroke-width": 1.1, "stroke-opacity": 0.45
+      }));
+      svgSF.appendChild(el("circle", {
+        cx: px, cy: py, r: rad,
+        fill: col, "fill-opacity": 0.24, stroke: col, "stroke-width": 1.4
+      }));
+      svgSF.appendChild(el("circle", { cx: px, cy: py, r: 2.2, fill: col }));
+    });
+
+    // 2. Reparameterization panel (fixed base noise visEps -> x = theta + sigma * eps)
+    const svgRT = document.getElementById("svg-rt");
+    drawAxesAndCurve(svgRT, ymin, ymax, true);
+    const railY = axisY + 31;
+
+    st.visEps.forEach(eps => {
+      const x = st.theta + SIGMA * eps;
+      const railPx = xToPx(SIGMA * eps); // fixed position on base noise rail
+      svgRT.appendChild(el("circle", { cx: railPx, cy: railY, r: 2.5, fill: "var(--muted)" }));
+      if (x < XMIN + 0.05 || x > XMAX - 0.05) return;
+      const fx = evalF(x, st.fn, st.shift);
+      const dfx = evalDF(x, st.fn);
+      const px = xToPx(x);
+      const py = Math.max(PAD.t + 2, Math.min(axisY - 2, yToPx(fx, ymin, ymax)));
+
+      // Connector from base noise rail to shifted particle
+      svgRT.appendChild(el("line", {
+        x1: railPx, y1: railY - 3, x2: px, y2: axisY + 2,
+        stroke: "var(--structure)", "stroke-width": 0.9, "stroke-opacity": 0.35, "stroke-dasharray": "2 2"
+      }));
+      svgRT.appendChild(el("line", {
+        x1: px, y1: axisY, x2: px, y2: py,
+        stroke: "var(--structure)", "stroke-width": 0.9, "stroke-opacity": 0.28
+      }));
+
+      // Tangent segment showing f'(x_i)
+      const col = Math.abs(dfx) < 1e-6 ? "var(--muted)" : (dfx > 0 ? "var(--pos)" : "var(--neg)");
+      const dxData = 0.22;
+      const dyData = dfx * dxData;
+      const px1 = xToPx(x - dxData), px2 = xToPx(x + dxData);
+      const py1 = yToPx(fx - dyData, ymin, ymax), py2 = yToPx(fx + dyData, ymin, ymax);
+      // Normalize pixel length of tangent arrow so steep slopes don't shoot off screen
+      const vx = px2 - px1, vy = py2 - py1;
+      const len = Math.hypot(vx, vy) || 1;
+      const cap = Math.min(len, 28);
+      const ux = (vx / len) * (cap / 2), uy = (vy / len) * (cap / 2);
+
+      svgRT.appendChild(el("line", {
+        x1: px - ux, y1: py - uy, x2: px + ux, y2: py + uy,
+        stroke: col, "stroke-width": 2.4, "stroke-linecap": "round"
+      }));
+      svgRT.appendChild(el("circle", { cx: px, cy: py, r: 3.1, fill: "var(--raised)", stroke: col, "stroke-width": 1.8 }));
+    });
+  }
+
+  function computeTrialStats() {
+    const th = st.theta0;
+    const sfRaw = [], sfBase = [], rtVals = [];
+    for (let t = 0; t < N_TRIALS; t++) {
+      const epsRow = st.trialsEps[t];
+      let sumF = 0;
+      const fs = new Float64Array(N_BATCH);
+      const sc = new Float64Array(N_BATCH);
+      let rtSum = 0;
+      for (let i = 0; i < N_BATCH; i++) {
+        const eps = epsRow[i];
+        const x = th + SIGMA * eps;
+        const fx = evalF(x, st.fn, st.shift);
+        fs[i] = fx;
+        sc[i] = eps / SIGMA; // (x - theta) / sigma^2
+        sumF += fx;
+        rtSum += evalDF(x, st.fn);
+      }
+      const meanF = sumF / N_BATCH;
+      let rawSum = 0, baseSum = 0;
+      for (let i = 0; i < N_BATCH; i++) {
+        rawSum += fs[i] * sc[i];
+        baseSum += (fs[i] - meanF) * sc[i];
+      }
+      sfRaw.push(rawSum / N_BATCH);
+      sfBase.push(baseSum / N_BATCH);
+      rtVals.push(rtSum / N_BATCH);
+    }
+    const summarize = arr => {
+      const m = arr.reduce((a, b) => a + b, 0) / arr.length;
+      const v = arr.reduce((a, b) => a + (b - m) * (b - m), 0) / arr.length;
+      return { mean: m, sd: Math.sqrt(v), var: v };
+    };
+    return {
+      truth: exactGrad(th, st.fn),
+      sfRaw: summarize(sfRaw),
+      sfBase: summarize(sfBase),
+      rt: summarize(rtVals),
+    };
+  }
+
+  function renderStats() {
+    const svg = document.getElementById("svg-stats");
+    svg.innerHTML = "";
+    const stats = computeTrialStats();
+    const rows = [
+      { label: "Score function (raw)", s: stats.sfRaw, col: "var(--orange)" },
+      { label: "Score function + baseline", s: stats.sfBase, col: "var(--blue)" },
+      { label: "Reparameterization", s: stats.rt, col: "var(--green)" },
+    ];
+
+    // Determine horizontal scale covering truth and all mean +/- 1.4*sd
+    let lo = stats.truth - 0.8, hi = stats.truth + 0.8;
+    rows.forEach(r => {
+      lo = Math.min(lo, r.s.mean - 1.35 * r.s.sd);
+      hi = Math.max(hi, r.s.mean + 1.35 * r.s.sd);
+    });
+    const span = Math.max(1.2, hi - lo);
+    lo -= span * 0.06; hi += span * 0.06;
+
+    const L = 195, R = 690, T = 16, rowH = 30;
+    const mapX = v => L + ((v - lo) / (hi - lo)) * (R - L);
+
+    // Axis & ticks
+    const axisY = T + rows.length * rowH + 4;
+    svg.appendChild(el("line", { x1: L, y1: axisY, x2: R, y2: axisY, stroke: "var(--rule)", "stroke-width": 1 }));
+    for (let i = 0; i <= 4; i++) {
+      const v = lo + (i / 4) * (hi - lo);
+      const px = mapX(v);
+      svg.appendChild(el("line", { x1: px, y1: axisY, x2: px, y2: axisY + 4, stroke: "var(--muted)" }));
+      svg.appendChild(el("text", { x: px, y: axisY + 14, "text-anchor": "middle", fill: "var(--muted)", "font-size": 10, class: "mono" }, v.toFixed(1)));
+    }
+
+    // Truth vertical rule
+    const tx = mapX(stats.truth);
+    svg.appendChild(el("line", {
+      x1: tx, y1: 6, x2: tx, y2: axisY,
+      stroke: "var(--gold)", "stroke-width": 2, "stroke-dasharray": "4 3"
+    }));
+    svg.appendChild(el("text", {
+      x: tx, y: 11, "text-anchor": "middle", fill: "var(--gold)", "font-size": 10.5, "font-weight": 600, class: "mono"
+    }, `exact ${stats.truth.toFixed(2)}`));
+
+    rows.forEach((r, idx) => {
+      const cy = T + idx * rowH + 15;
+      svg.appendChild(el("text", {
+        x: L - 10, y: cy + 4, "text-anchor": "end", fill: "var(--ink)", "font-size": 12, "font-weight": 500
+      }, r.label));
+
+      const xLo = mapX(r.s.mean - r.s.sd);
+      const xHi = mapX(r.s.mean + r.s.sd);
+      const xm = mapX(r.s.mean);
+
+      // +/- 1 SD bar
+      svg.appendChild(el("line", {
+        x1: xLo, y1: cy, x2: xHi, y2: cy,
+        stroke: r.col, "stroke-width": 6, "stroke-opacity": 0.28, "stroke-linecap": "round"
+      }));
+      svg.appendChild(el("line", { x1: xLo, y1: cy - 5, x2: xLo, y2: cy + 5, stroke: r.col, "stroke-width": 1.6 }));
+      svg.appendChild(el("line", { x1: xHi, y1: cy - 5, x2: xHi, y2: cy + 5, stroke: r.col, "stroke-width": 1.6 }));
+      svg.appendChild(el("circle", { cx: xm, cy: cy, r: 4.5, fill: r.col, stroke: "var(--raised)", "stroke-width": 1.4 }));
+
+      svg.appendChild(el("text", {
+        x: R + 12, y: cy + 4, fill: "var(--muted)", "font-size": 11.2, class: "mono"
+      }, `${r.s.mean >= 0 ? "+" : ""}${r.s.mean.toFixed(2)} ± ${r.s.sd.toFixed(2)}`));
+    });
+
+    // Live readout
+    const rd = document.getElementById("readout");
+    if (st.fn === "step") {
+      rd.className = "read warn";
+      rd.innerHTML = `<b>Discontinuous objective:</b> the pathwise slope <i>f</i>&prime;(<i>x</i>) is zero almost everywhere, so reparameterization estimates <span class="num">0.00</span> (biased by <span class="num">${(-stats.truth).toFixed(2)}</span>). The score-function estimator never differentiates <i>f</i> and stays centered on the exact gradient <span class="num">${stats.truth.toFixed(2)}</span>.`;
+    } else if (st.fn === "osc") {
+      rd.className = "read warn";
+      rd.innerHTML = `<b>High-frequency objective:</b> the rapid oscillations make <i>f</i>&prime;(<i>x</i>) large in magnitude, raising reparameterization SD to <span class="num">${stats.rt.sd.toFixed(2)}</span> versus <span class="num">${stats.sfBase.sd.toFixed(2)}</span> for score function with a baseline.`;
+    } else if (Math.abs(st.shift) >= 0.8) {
+      rd.className = "read";
+      rd.innerHTML = `<b>Shift sensitivity (<i>c</i> = ${st.shift >= 0 ? "+" : ""}${st.shift.toFixed(1)}):</b> adding a constant leaves reparameterization unchanged (SD <span class="num">${stats.rt.sd.toFixed(2)}</span>), inflates raw score-function SD to <span class="num">${stats.sfRaw.sd.toFixed(2)}</span>, and subtracting a baseline restores it to <span class="num">${stats.sfBase.sd.toFixed(2)}</span>.`;
+    } else {
+      rd.className = "read good";
+      rd.innerHTML = `<b>Smooth quadratic:</b> both estimators are unbiased around <span class="num">${stats.truth.toFixed(2)}</span>, and reparameterization uses the local slope <i>f</i>&prime;(<i>x</i>) directly to cut SD from <span class="num">${stats.sfRaw.sd.toFixed(2)}</span> (raw score) to <span class="num">${stats.rt.sd.toFixed(2)}</span>. Try increasing the shift <i>c</i> or switching to the step function.`;
+    }
+  }
+
+  // Animation loop
+  let lastT = performance.now();
+  function tick(now) {
+    const dt = Math.min(0.05, (now - lastT) / 1000);
+    lastT = now;
+    if (st.playing) {
+      st.phase += dt * 1.45;
+      st.theta = Math.max(-2.1, Math.min(2.1, st.theta0 + 0.42 * Math.sin(st.phase)));
+      renderPanels();
+    }
+    requestAnimationFrame(tick);
+  }
+
+  // Wiring
+  document.querySelectorAll("#fn-group button").forEach(b => b.addEventListener("click", () => {
+    st.fn = b.dataset.fn;
+    document.querySelectorAll("#fn-group button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    renderPanels(); renderStats();
+  }));
+  const playBtn = document.getElementById("play-btn");
+  playBtn.addEventListener("click", () => {
+    st.playing = !st.playing;
+    playBtn.setAttribute("aria-pressed", String(st.playing));
+    playBtn.textContent = st.playing ? "Pause nudge" : "Play nudge";
+    if (!st.playing) { st.theta = st.theta0; renderPanels(); }
+  });
+  document.getElementById("resample-btn").addEventListener("click", () => {
+    resample(); renderPanels(); renderStats();
+  });
+  const thIn = document.getElementById("theta-in");
+  thIn.addEventListener("input", () => {
+    st.theta0 = +thIn.value;
+    st.theta = st.theta0;
+    st.phase = 0;
+    st.visFixedX = st.visEps.map(z => st.theta0 + SIGMA * z);
+    document.getElementById("theta-out").textContent = st.theta0.toFixed(2);
+    renderPanels(); renderStats();
+  });
+  const shIn = document.getElementById("shift-in");
+  shIn.addEventListener("input", () => {
+    st.shift = +shIn.value;
+    document.getElementById("shift-out").textContent = (st.shift >= 0 ? "+" : "") + st.shift.toFixed(1);
+    renderPanels(); renderStats();
+  });
+  document.getElementById("base-in").addEventListener("change", e => {
+    st.useBaseline = e.target.checked;
+    renderPanels();
+  });
+
+  syncTheme();
+  try {
+    if (window.parent !== window) {
+      new MutationObserver(syncTheme).observe(window.parent.document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    }
+  } catch (e) {}
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncTheme);
+
+  resample();
+  renderPanels();
+  renderStats();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

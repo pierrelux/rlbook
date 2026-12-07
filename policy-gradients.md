@@ -152,11 +152,14 @@ $\lambda \in [0, 1]$ that geometrically downweights distant residuals:
 
 $$
 A_t^{\lambda} = \sum_{l=0}^{T-t} (\gamma \lambda)^l \delta_{t+l}
-= (1 - \lambda) \sum_{k=1}^{T-t} \lambda^{k-1} \big(G_t^{(k)} - v(s_t)\big),
+= (1 - \lambda) \sum_{k=1}^{T-t} \lambda^{k-1} \big(G_t^{(k)} - v(s_t)\big)
+  + \lambda^{T-t}\big(G_t - v(s_t)\big),
 $$ (eq:gae-definition)
 
 where $G_t^{(k)} = \sum_{l=0}^{k-1} \gamma^l r_{t+l} + \gamma^k v(s_{t+k})$ is
-the $k$-step bootstrapped return. When $v = v^{\pi}$, $\mathbb{E}[\delta_{t+l}
+the $k$-step bootstrapped return and the terminal weight $\lambda^{T-t}$ sits
+on the full return $G_t - v(s_t)$ so that the weights sum to one (vanishing in
+the infinite-horizon limit). When $v = v^{\pi}$, $\mathbb{E}[\delta_{t+l}
 \mid s_t, a_t] = 0$ for $l \ge 1$, so $A_t^{\lambda}$ is unbiased for every
 $\lambda \in [0, 1]$. With an approximate $v(\cdot; \boldsymbol{\theta})$,
 $\lambda$ controls the bias-variance trade-off between two familiar extremes:
@@ -185,6 +188,32 @@ actor-critic with GAE.
     6. Update policy for $J$ epochs of mini-batch GD on $L_\pi = -\frac{1}{M}\sum \log \pi_{\boldsymbol{w}}(a \mid s)\, A$
 3. **return** $\boldsymbol{w}$
 ```
+
+Algorithm {prf:ref}`policy-grad-gae-batch` computes $A_t^{\lambda}$ backwards
+after an episode or rollout completes. For online updates at each step, swapping
+the order of summation rewrites the same trajectory gradient in forward form:
+
+$$
+\sum_{t=0}^T \nabla_{\boldsymbol{w}} \log \pi_{\boldsymbol{w}}(a_t \mid s_t) \sum_{l=0}^{T-t} (\gamma \lambda)^l \delta_{t+l}
+= \sum_{k=0}^T \delta_k \underbrace{\sum_{t=0}^k (\gamma \lambda)^{k-t} \nabla_{\boldsymbol{w}} \log \pi_{\boldsymbol{w}}(a_t \mid s_t)}_{\boldsymbol{e}_k},
+$$
+
+where the **eligibility trace** $\boldsymbol{e}_k = \gamma \lambda \boldsymbol{e}_{k-1} + \nabla_{\boldsymbol{w}} \log \pi_{\boldsymbol{w}}(a_k \mid s_k)$
+(with $\boldsymbol{e}_{-1} = \mathbf{0}$) accumulates past score vectors online
+and weights each incoming TD residual $\delta_k$ without waiting for future steps.
+
+:::{iframe} ../interactive/policy-gradients-lab.html#view=gae
+:label: fig-gae-weights
+:width: 100%
+:title: Generalized Advantage Estimation weighting and traces
+:class: pg-gae-replay
+
+Interactive view of GAE on a six-step episode. Adjusting $\lambda$ and $\gamma$
+updates both the geometrically weighted TD residuals $(\gamma\lambda)^l \delta_l$
+(left) and the finite-horizon convex weights on $k$-step returns, including the
+terminal weight $\lambda^T$ on $G_0 - v(s_0)$ (right). The animation controls
+compare the backward GAE recursion against forward eligibility-trace accumulation.
+:::
 
 ## Likelihood Ratio Methods and PPO
 
@@ -259,6 +288,18 @@ $\rho$ beyond $1 + \epsilon$ flattens the objective (zero gradient); when
 $A < 0$, decreasing $\rho$ below $1 - \epsilon$ likewise flattens it. Moving in
 the wrong direction remains unclipped so gradient ascent still corrects bad
 updates.
+
+:::{iframe} ../interactive/policy-gradients-lab.html#view=ppo
+:label: fig-ppo-clipping-gate
+:width: 100%
+:title: PPO clipped surrogate objective
+:class: pg-ppo-replay
+
+Per-sample PPO objective $\ell^{\text{CLIP}}(\rho)$ as a function of the
+probability ratio $\rho = \pi_{\boldsymbol{w}}(a \mid s)/\pi_{\text{old}}(a \mid s)$.
+Flipping the sign of $A$ reverses which side is flattened to zero gradient while
+leaving updates in the wrong direction unclipped.
+:::
 
 ```{prf:algorithm} Proximal Policy Optimization (PPO-Clip)
 :label: ppo

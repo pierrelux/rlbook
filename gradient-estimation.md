@@ -54,8 +54,14 @@ $$
 $$ (eq:stoch-grad-product)
 
 The first integral is an expectation under $p(x; \theta)$; the second is not,
-because $\partial_\theta p$ is not a density. We convert the second term into
-an expectation by either a change of measure or a change of variables.
+because $\partial_\theta p$ is not a density. Passing the derivative inside the
+integral in {eq}`eq:stoch-grad-product` requires standard integrability
+conditions and a support of $p(x; \theta)$ that does not depend on $\theta$. If
+the support moves with $\theta$, as in $x \sim \operatorname{Uniform}(0, \theta)$
+with $\theta > 0$, Leibniz's rule adds a boundary term $f(\theta, \theta)/\theta$
+that {eq}`eq:stoch-grad-product` omits. When the support is fixed, we convert
+the second term into an expectation by either a change of measure or a change of
+variables.
 
 ## The Likelihood Ratio Method
 
@@ -91,7 +97,20 @@ $$ (eq:score-function-estimator)
 When $f(x)$ does not depend explicitly on $\theta$, {eq}`eq:score-function-estimator`
 never differentiates $f$: it works for discrete variables and black-box
 simulators whenever $\log p(x; \theta)$ is differentiable, at the cost of
-higher variance.
+higher variance. For a Gaussian perturbation $p(x; \theta) = \mathcal{N}(\theta, \sigma^2 I)$,
+writing $x = \theta + \sigma \epsilon$ turns {eq}`eq:score-function-estimator`
+into $\mathbb{E}_{\epsilon}[f(\theta + \sigma\epsilon)\,\epsilon / \sigma]$,
+which is a smoothed finite-difference estimator related to the sampling-based
+updates in [Model Predictive Path Integral Control](model-predictive-path-integral-control.md).
+
+Because $\int p(x; \theta)\,dx = 1$ for all $\theta$, differentiating under the
+integral gives the **zero-mean score identity**
+$\mathbb{E}_{x \sim p(x; \theta)}[\nabla_\theta \log p(x; \theta)] = 0$.
+Subtracting any constant baseline $b$ from $f(x)$ therefore preserves
+unbiasedness while changing the variance. Conversely, shifting $f(x)$ to
+$f(x) + c$ adds $c^2 \operatorname{Var}(\nabla_\theta \log p(x; \theta))$ to the
+variance of the score-function estimator, which is why score-function methods
+rely heavily on baselines in [Policy Gradients and Actor-Critic](policy-gradients.md).
 
 ## The Reparameterization Trick
 
@@ -117,12 +136,20 @@ $$
 \right].
 $$ (eq:reparam-estimator)
 
-Because {eq}`eq:reparam-estimator` uses the slope $\nabla_x f$, its variance is
-typically much lower than {eq}`eq:score-function-estimator`, but it requires
-both $f$ and $g$ to be differentiable. Discrete variables cannot be
-differentiated directly without a continuous relaxation such as Gumbel-Softmax.
+Because {eq}`eq:reparam-estimator` uses the local slope $\nabla_x f$, its
+variance is typically much lower than {eq}`eq:score-function-estimator`, and it
+is invariant to additive shifts $f(x) \mapsto f(x) + c$ since $\nabla_x(f + c) = \nabla_x f$.
+Moving $\theta$ into $g(\epsilon, \theta)$ also handles parameter-dependent
+supports without dropping boundary terms (for $x \sim \operatorname{Uniform}(0, \theta)$,
+setting $x = \theta u$ with $u \sim \operatorname{Uniform}(0, 1)$ gives the
+exact derivative). However, {eq}`eq:reparam-estimator` requires both $f$ and $g$
+to be differentiable. Discrete variables require a continuous relaxation such as
+Gumbel-Softmax, discontinuous objectives such as step indicators $\mathbf{1}_{x > 0}$
+yield zero pathwise gradients almost everywhere (making the estimator biased),
+and highly oscillatory or chaotic objectives can produce large slopes $\nabla_x f$
+whose variance exceeds that of the score-function estimator.
 
-```{prf:remark} Gumbel-Softmax and bounded reparameterizations
+```{prf:remark} Gumbel-Softmax, bounded, and squashed reparameterizations
 :class: dropdown
 
 **Discrete relaxation (Gumbel-Softmax).** A categorical draw with probabilities
@@ -140,15 +167,44 @@ trading low bias ($\tau \to 0$) against smooth gradients (larger $\tau$).
 handle bounded intervals: $x = \Phi^{-1}(u\Phi(b) + (1-u)\Phi(a))$ for a
 truncated standard normal on $[a, b]$, and $x = (1 - (1 - u)^{1/\beta})^{1/\alpha}$
 for the Kumaraswamy distribution on $[0, 1]$.
+
+**Squashed Gaussians (`tanh`-normal).** Continuous-action policies with box
+bounds $a \in (-1, 1)^m$ often sample an unconstrained Gaussian
+$u = \mu_\theta + \sigma_\theta \odot \epsilon$ and apply $a = \tanh(u)$. By
+the change-of-variables formula, the log-density acquires a Jacobian correction:
+$\log \pi_\theta(a) = \log p_\theta(u) - \sum_{i=1}^m \log\big(1 - \tanh^2(u_i)\big)$,
+which is used in SAC ([Regularized Policy Learning](regularized-policy-learning.md))
+and bounded-action PPO ([Policy Gradients and Actor-Critic](policy-gradients.md)).
 ```
 
 | **Property** | **Likelihood ratio (score function)** | **Reparameterization (pathwise)** |
 |:-------------|:--------------------------------------|:----------------------------------|
 | Mechanism | Change of measure ($\rho = p_\theta / q$) | Change of variables ($x = g(\epsilon, \theta)$) |
-| Needs $\nabla_x f$? | No (works for black-box $f$) | Yes |
+| Needs $\nabla_x f$? | No (works for black-box or step $f$) | Yes (biased on discontinuous $f$) |
 | Discrete $x$? | Direct | Only via continuous relaxation (biased) |
-| Typical variance | High (often paired with baselines) | Low |
+| $\theta$-dependent support? | Biased (misses boundary term) | Handled via $g(\epsilon, \theta)$ |
+| Typical variance | High (grows with shifts $f + c$; paired with baselines) | Low on smooth $f$ (can explode on chaotic or oscillatory $f$) |
 | Used next in | REINFORCE, Actor-Critic, PPO | SAC, Stochastic Value Gradients |
+
+The interactive figure below compares the two mechanisms directly on
+$J(\theta) = \mathbb{E}_{x \sim \mathcal{N}(\theta, \sigma^2)}[f(x) + c]$.
+Toggle the additive shift $c$ and baseline $b$ to see how score-function
+variance grows with shifts while reparameterization stays unchanged, then switch
+to the step or oscillatory objective to see where pathwise gradients fail.
+
+:::{iframe} ../interactive/gradient-estimation.html
+:label: fig-gradient-estimation-compare
+:width: 100%
+:title: Score function versus reparameterization
+:class: gradient-estimation-replay
+
+Interactive comparison of likelihood-ratio (change of measure) and
+reparameterization (change of variables) gradient estimators. As $\theta$ moves,
+the left panel keeps samples fixed and updates their signed score weights,
+whereas the right panel slides samples $x_i = \theta + \sigma\epsilon_i$ along
+$f(x)$ and reads their local slopes $f'(x_i)$. The bottom strip summarizes 200
+Monte Carlo trials against the exact derivative $J'(\theta)$.
+:::
 
 ## Numerical Comparison
 

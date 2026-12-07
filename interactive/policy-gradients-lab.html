@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GAE and PPO clipping</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Newsreader:ital,opsz,wght@1,6..72,400&display=swap">
+<style>
+  :root {
+    --ink:#1b2430; --muted:#5c6874; --rule:#d2d9d7; --soft:#f4f7f6; --raised:#ffffff;
+    --structure:#2f6f8f; --structure-soft:#e2edf1;
+    --blue:#0072b2; --orange:#d55e00; --green:#009e73; --purple:#b5578f; --gold:#b8860b;
+    --pos:#009e73; --neg:#d55e00;
+    color-scheme:light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ink:#edf1f1; --muted:#a8b2b9; --rule:#34434d; --soft:#121b22; --raised:#1b2430;
+      --structure:#7fb3cf; --structure-soft:#1f3540;
+      --blue:#56b4e9; --orange:#e69f00; --green:#5fd0a8; --purple:#e19ac4; --gold:#e0b64a;
+      --pos:#5fd0a8; --neg:#f08a5d;
+      color-scheme:dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ink:#edf1f1; --muted:#a8b2b9; --rule:#34434d; --soft:#121b22; --raised:#1b2430;
+    --structure:#7fb3cf; --structure-soft:#1f3540;
+    --blue:#56b4e9; --orange:#e69f00; --green:#5fd0a8; --purple:#e19ac4; --gold:#e0b64a;
+    --pos:#5fd0a8; --neg:#f08a5d;
+    color-scheme:dark;
+  }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html, body { margin:0; background:transparent; }
+  body { color:var(--ink); font:14px/1.45 "IBM Plex Sans", system-ui, -apple-system, sans-serif; }
+  main { max-width:900px; margin:auto; padding:10px 12px 12px; }
+  .tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; border-bottom:1px solid var(--rule); padding-bottom:8px; }
+  .lead { margin:0 0 9px; color:var(--ink); }
+  .lead i, .read i, .panel h2 i, .slider i { font-family:"Newsreader", Georgia, serif; font-style:italic; font-size:1.06em; }
+  .row { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:0 0 8px; }
+  .lab { font-size:12px; color:var(--muted); margin-right:2px; }
+  button { font:inherit; font-size:13px; color:var(--ink); background:transparent; border:1px solid var(--rule);
+           border-radius:5px; padding:5px 10px; min-height:32px; cursor:pointer; transition:border-color .15s, background .15s; }
+  button:hover { border-color:var(--structure); }
+  button[aria-pressed=true] { background:var(--structure-soft); border-color:var(--structure); font-weight:600; }
+  button:focus-visible, input:focus-visible { outline:3px solid var(--gold); outline-offset:2px; }
+  .group { display:inline-flex; flex-wrap:wrap; align-items:center; }
+  .group button { border-radius:0; margin-left:-1px; }
+  .group button:first-of-type { border-radius:5px 0 0 5px; margin-left:0; }
+  .group button:last-of-type { border-radius:0 5px 5px 0; }
+  .slider { display:flex; align-items:center; gap:7px; font-size:13px; color:var(--muted); }
+  .slider input { width:126px; accent-color:var(--structure); }
+  output { color:var(--ink); font:500 12.5px "IBM Plex Mono", ui-monospace, monospace; min-width:3.2em; display:inline-block; text-align:right; }
+  .grid2 { display:grid; grid-template-columns:1.15fr 0.85fr; gap:10px; margin-bottom:8px; }
+  @media (max-width:640px) { .grid2 { grid-template-columns:1fr; } }
+  .panel { border:1px solid var(--rule); border-radius:6px; padding:7px 9px 6px; background:var(--raised); margin-bottom:8px; }
+  .grid2 .panel { margin-bottom:0; }
+  .panel h2 { font-size:12.5px; font-weight:600; color:var(--ink); margin:0 0 3px; display:flex; justify-content:space-between; align-items:baseline; gap:6px; }
+  .panel h2 span.sub { font-weight:400; font-size:11.5px; color:var(--muted); }
+  svg { display:block; width:100%; height:auto; overflow:visible; }
+  .legend { display:flex; flex-wrap:wrap; gap:3px 14px; font-size:11.5px; color:var(--muted); margin-top:4px; }
+  .sw { display:inline-block; width:14px; height:3px; vertical-align:middle; margin-right:5px; border-radius:2px; }
+  .read { margin:6px 0 0; padding:7px 10px; border-left:3px solid var(--structure); background:var(--soft); border-radius:0 5px 5px 0; font-size:13.5px; min-height:42px; }
+  .read.warn { border-left-color:var(--orange); }
+  .read.good { border-left-color:var(--green); }
+  .num { font-family:"IBM Plex Mono", ui-monospace, monospace; font-size:12.5px; }
+  .mono { font-family:"IBM Plex Mono", ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <div class="tabs" id="view-tabs" role="group" aria-label="View">
+    <button data-tab="gae" aria-pressed="true">1 · GAE weighting &amp; traces</button>
+    <button data-tab="ppo" aria-pressed="false">2 · PPO clipping gate</button>
+  </div>
+
+  <!-- ============================================================ VIEW 1: GAE -->
+  <section id="view-gae">
+    <p class="lead">
+      <b>Generalized Advantage Estimation</b> blends TD residuals <i>&delta;</i><sub><i>t</i>+<i>l</i></sub> with geometric weights (<i>&gamma;&lambda;</i>)<sup><i>l</i></sup>,
+      interpolating between one-step actor-critic (<i>&lambda;</i> = 0) and Monte Carlo returns (<i>&lambda;</i> = 1).
+    </p>
+
+    <div class="row">
+      <div class="slider">
+        <label for="lam-in"><i>&lambda;</i></label>
+        <input id="lam-in" type="range" min="0" max="1" step="0.02" value="0.70">
+        <output id="lam-out">0.70</output>
+      </div>
+      <div class="slider">
+        <label for="gam-in"><i>&gamma;</i></label>
+        <input id="gam-in" type="range" min="0.50" max="1.00" step="0.02" value="0.95">
+        <output id="gam-out">0.95</output>
+      </div>
+      <button id="gae-anim-btn" aria-pressed="false">Animate backward sweep</button>
+      <button id="gae-trace-btn" aria-pressed="false">Animate forward trace</button>
+    </div>
+
+    <div class="grid2">
+      <div class="panel">
+        <h2>Weighted TD residuals along a 6-step episode <span class="sub"><i>A</i><sub>0</sub><sup>&lambda;</sup> = &Sigma; (<i>&gamma;&lambda;</i>)<sup><i>l</i></sup> <i>&delta;</i><sub><i>l</i></sub></span></h2>
+        <svg id="svg-gae-delta" viewBox="0 0 460 220" aria-label="TD residuals weighted by gamma lambda"></svg>
+        <div class="legend">
+          <span><i class="sw" style="background:var(--muted);opacity:.45"></i>raw <i>&delta;</i><sub><i>l</i></sub></span>
+          <span><i class="sw" style="background:var(--pos)"></i>weighted (<i>&gamma;&lambda;</i>)<sup><i>l</i></sup><i>&delta;</i><sub><i>l</i></sub> &gt; 0</span>
+          <span><i class="sw" style="background:var(--neg)"></i>weighted &lt; 0</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Finite-horizon <i>k</i>-step return weights <span class="sub">sum = 1.00</span></h2>
+        <svg id="svg-gae-weights" viewBox="0 0 340 220" aria-label="Convex weights on k-step returns"></svg>
+        <div class="legend">
+          <span><i class="sw" style="background:var(--structure)"></i>(1 &minus; <i>&lambda;</i>)<i>&lambda;</i><sup><i>k</i>&minus;1</sup></span>
+          <span><i class="sw" style="background:var(--gold)"></i>terminal <i>&lambda;</i><sup><i>T</i></sup> on <i>G</i><sub>0</sub> &minus; <i>v</i>(<i>s</i><sub>0</sub>)</span>
+        </div>
+      </div>
+    </div>
+
+    <p class="read" id="gae-read"></p>
+  </section>
+
+  <!-- ============================================================ VIEW 2: PPO -->
+  <section id="view-ppo" hidden>
+    <p class="lead">
+      <b>PPO-Clip</b> maximizes <i>&ell;</i><sup>CLIP</sup>(<i>&rho;</i>) = min(<i>&rho;A</i>, clip(<i>&rho;</i>, 1 &minus; <i>&epsilon;</i>, 1 + <i>&epsilon;</i>)<i>A</i>).
+      Moving in the improving direction flattens at the boundary; moving in the wrong direction stays unclipped.
+    </p>
+
+    <div class="row">
+      <div class="slider">
+        <label for="adv-in">Advantage <i>A</i></label>
+        <input id="adv-in" type="range" min="-2.0" max="2.0" step="0.1" value="1.2">
+        <output id="adv-out">+1.2</output>
+      </div>
+      <div class="slider">
+        <label for="eps-in">Clip <i>&epsilon;</i></label>
+        <input id="eps-in" type="range" min="0.05" max="0.40" step="0.05" value="0.20">
+        <output id="eps-out">0.20</output>
+      </div>
+      <div class="slider">
+        <label for="rho-in">Ratio <i>&rho;</i></label>
+        <input id="rho-in" type="range" min="0.45" max="1.65" step="0.01" value="1.00">
+        <output id="rho-out">1.00</output>
+      </div>
+      <button id="flip-a-btn">Flip sign of <i>A</i></button>
+      <button id="ppo-step-btn" aria-pressed="false">Animate ascent</button>
+    </div>
+
+    <div class="panel">
+      <h2>Per-sample PPO objective <i>&ell;</i><sup>CLIP</sup>(<i>&rho;</i>) <span class="sub">trust band [1 &minus; <i>&epsilon;</i>, 1 + <i>&epsilon;</i>]</span></h2>
+      <svg id="svg-ppo" viewBox="0 0 820 265" aria-label="PPO clipped surrogate objective"></svg>
+      <div class="legend">
+        <span><i class="sw" style="background:var(--structure)"></i><i>&ell;</i><sup>CLIP</sup>(<i>&rho;</i>)</span>
+        <span><i class="sw" style="background:var(--muted);opacity:.55"></i>unclipped <i>&rho;A</i></span>
+        <span><i class="sw" style="background:var(--pos)"></i>active gradient</span>
+        <span><i class="sw" style="background:var(--neg)"></i>clipped (zero gradient)</span>
+      </div>
+    </div>
+
+    <p class="read" id="ppo-read"></p>
+  </section>
+</main>
+
+<script>
+(() => {
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  function syncTheme() {
+    let dark = false;
+    try {
+      if (window.parent !== window && window.parent.document.documentElement.classList.contains("dark")) dark = true;
+      else if (window.parent === window && window.matchMedia("(prefers-color-scheme: dark)").matches) dark = true;
+    } catch (e) {
+      dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    }
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  }
+
+  function el(tag, attrs = {}, text) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  // ====================================================================== GAE
+  // Fixed 6-step episode (t = 0..5, T = 5) with illustrative TD residuals
+  const DELTAS = [0.35, 0.50, -0.25, 0.65, -0.15, 0.40];
+  const gae = { lam: 0.70, gam: 0.95, animMode: null, animStep: -1, timer: null };
+
+  function renderGAE() {
+    const T = DELTAS.length - 1;
+    const gl = gae.gam * gae.lam;
+    const weighted = DELTAS.map((d, l) => d * Math.pow(gl, l));
+    const A_lam = weighted.reduce((a, b) => a + b, 0);
+    const A_0 = DELTAS[0];
+    const A_1 = DELTAS.reduce((acc, d, l) => acc + d * Math.pow(gae.gam, l), 0);
+
+    // 1. Left SVG: TD residuals & weighted contributions
+    const svgD = document.getElementById("svg-gae-delta");
+    svgD.innerHTML = "";
+    const P = { l: 40, r: 16, t: 22, b: 42 };
+    const W = 460 - P.l - P.r, H = 220 - P.t - P.b;
+    const ymax = 0.85, ymin = -0.45;
+    const yPx = v => P.t + (1 - (v - ymin) / (ymax - ymin)) * H;
+    const y0 = yPx(0);
+    const slotW = W / DELTAS.length;
+
+    // Zero line + y ticks
+    svgD.appendChild(el("line", { x1: P.l, y1: y0, x2: P.l + W, y2: y0, stroke: "var(--rule)", "stroke-width": 1.2 }));
+    svgD.appendChild(el("line", { x1: P.l, y1: P.t, x2: P.l, y2: P.t + H, stroke: "var(--rule)", "stroke-width": 1 }));
+    for (const yv of [-0.4, 0, 0.4, 0.8]) {
+      const py = yPx(yv);
+      svgD.appendChild(el("text", { x: P.l - 6, y: py + 3.5, "text-anchor": "end", fill: "var(--muted)", "font-size": 10, class: "mono" }, yv.toFixed(1)));
+    }
+
+    // Decay envelope curve (gamma*lambda)^l scaled into upper half
+    let envPath = "";
+    DELTAS.forEach((_, l) => {
+      const cx = P.l + (l + 0.5) * slotW;
+      const wVal = Math.pow(gl, l) * 0.72;
+      const py = yPx(wVal);
+      envPath += (l === 0 ? "M " : " L ") + `${cx.toFixed(1)} ${py.toFixed(1)}`;
+    });
+    svgD.appendChild(el("path", { d: envPath, fill: "none", stroke: "var(--structure)", "stroke-width": 1.4, "stroke-dasharray": "4 3", "stroke-opacity": 0.7 }));
+
+    DELTAS.forEach((d, l) => {
+      const cx = P.l + (l + 0.5) * slotW;
+      const bw = slotW * 0.56;
+      const isHi = gae.animStep === l;
+
+      if (isHi) {
+        svgD.appendChild(el("rect", {
+          x: cx - slotW * 0.44, y: P.t - 4, width: slotW * 0.88, height: H + 8, rx: 4,
+          fill: "var(--structure-soft)", "fill-opacity": 0.75
+        }));
+      }
+
+      // Raw delta ghost bar
+      const rawTop = d >= 0 ? yPx(d) : y0;
+      const rawH = Math.abs(yPx(d) - y0);
+      svgD.appendChild(el("rect", {
+        x: cx - bw / 2, y: rawTop, width: bw, height: rawH, rx: 2,
+        fill: "var(--muted)", "fill-opacity": 0.18, stroke: "var(--muted)", "stroke-width": 0.9, "stroke-dasharray": "2 2"
+      }));
+
+      // Weighted (gamma*lambda)^l * delta_l bar
+      const wd = weighted[l];
+      const wTop = wd >= 0 ? yPx(wd) : y0;
+      const wH = Math.abs(yPx(wd) - y0);
+      const col = wd >= 0 ? "var(--pos)" : "var(--neg)";
+      svgD.appendChild(el("rect", {
+        x: cx - bw * 0.34, y: wTop, width: bw * 0.68, height: Math.max(1.5, wH), rx: 2,
+        fill: col, "fill-opacity": 0.82
+      }));
+
+      // Weight badge above/below
+      const wt = Math.pow(gl, l);
+      svgD.appendChild(el("text", {
+        x: cx, y: P.t + H + 15, "text-anchor": "middle", fill: "var(--ink)", "font-size": 11, class: "mono"
+      }, `l=${l}`));
+      svgD.appendChild(el("text", {
+        x: cx, y: P.t + H + 29, "text-anchor": "middle", fill: "var(--muted)", "font-size": 9.8, class: "mono"
+      }, `×${wt.toFixed(2)}`));
+    });
+
+    // Summary badge inside top right
+    svgD.appendChild(el("text", {
+      x: P.l + W, y: 14, "text-anchor": "end", fill: "var(--structure)", "font-size": 11.5, "font-weight": 600, class: "mono"
+    }, `A₀^λ = ${A_lam.toFixed(3)}   (TD: ${A_0.toFixed(2)}, MC: ${A_1.toFixed(2)})`));
+
+    // 2. Right SVG: Finite-horizon convex weights on k-step returns
+    const svgW = document.getElementById("svg-gae-weights");
+    svgW.innerHTML = "";
+    const PW = { l: 38, r: 12, t: 22, b: 42 };
+    const WW = 340 - PW.l - PW.r, WH = 220 - PW.t - PW.b;
+    const weights = [];
+    for (let k = 1; k <= T; k++) {
+      weights.push({ label: `k=${k}`, w: (1 - gae.lam) * Math.pow(gae.lam, k - 1), terminal: false });
+    }
+    weights.push({ label: `MC`, w: Math.pow(gae.lam, T), terminal: true });
+
+    const yW = v => PW.t + (1 - v) * WH;
+    svgW.appendChild(el("line", { x1: PW.l, y1: PW.t + WH, x2: PW.l + WW, y2: PW.t + WH, stroke: "var(--rule)", "stroke-width": 1.2 }));
+    svgW.appendChild(el("line", { x1: PW.l, y1: PW.t, x2: PW.l, y2: PW.t + WH, stroke: "var(--rule)", "stroke-width": 1 }));
+    for (const yv of [0, 0.5, 1.0]) {
+      const py = yW(yv);
+      svgW.appendChild(el("text", { x: PW.l - 6, y: py + 3.5, "text-anchor": "end", fill: "var(--muted)", "font-size": 10, class: "mono" }, yv.toFixed(1)));
+      if (yv > 0) svgW.appendChild(el("line", { x1: PW.l, y1: py, x2: PW.l + WW, y2: py, stroke: "var(--rule)", "stroke-dasharray": "2 3", "stroke-opacity": 0.6 }));
+    }
+
+    const wSlot = WW / weights.length;
+    weights.forEach((item, idx) => {
+      const cx = PW.l + (idx + 0.5) * wSlot;
+      const bw = wSlot * 0.62;
+      const top = yW(item.w);
+      const bh = PW.t + WH - top;
+      const col = item.terminal ? "var(--gold)" : "var(--structure)";
+      svgW.appendChild(el("rect", {
+        x: cx - bw / 2, y: top, width: bw, height: Math.max(1.5, bh), rx: 2.5,
+        fill: col, "fill-opacity": 0.82
+      }));
+      if (item.w >= 0.04) {
+        svgW.appendChild(el("text", {
+          x: cx, y: Math.max(PW.t + 10, top - 4), "text-anchor": "middle", fill: "var(--ink)", "font-size": 9.8, class: "mono"
+        }, item.w.toFixed(2)));
+      }
+      svgW.appendChild(el("text", {
+        x: cx, y: PW.t + WH + 15, "text-anchor": "middle", fill: item.terminal ? "var(--gold)" : "var(--ink)", "font-size": 10.5, "font-weight": item.terminal ? 600 : 400, class: "mono"
+      }, item.label));
+    });
+    svgW.appendChild(el("text", {
+      x: PW.l + WW / 2, y: PW.t + WH + 30, "text-anchor": "middle", fill: "var(--muted)", "font-size": 10.2
+    }, "k-step return G₀^(k) − v(s₀)"));
+
+    // Readout
+    const rd = document.getElementById("gae-read");
+    if (gae.animMode === "backward" && gae.animStep >= 0) {
+      rd.className = "read";
+      rd.innerHTML = `<b>Backward GAE sweep (step <i>t</i> = ${gae.animStep}):</b> <i>A</i><sub>${gae.animStep}</sub> = <i>&delta;</i><sub>${gae.animStep}</sub> + (<i>&gamma;&lambda;</i>)<i>A</i><sub>${gae.animStep + 1}</sub>. Requires waiting until the rollout ends at <i>T</i> = ${T}.`;
+    } else if (gae.animMode === "forward" && gae.animStep >= 0) {
+      rd.className = "read good";
+      rd.innerHTML = `<b>Forward eligibility trace (step <i>k</i> = ${gae.animStep}):</b> <b>e</b><sub>${gae.animStep}</sub> = (<i>&gamma;&lambda;</i>)<b>e</b><sub>${gae.animStep - 1}</sub> + &nabla;log <i>&pi;</i><sub>${gae.animStep}</sub>, updating online with <i>&delta;</i><sub>${gae.animStep}</sub> = <span class="num">${DELTAS[gae.animStep].toFixed(2)}</span> to produce the exact same episode sum.`;
+    } else if (gae.lam < 0.03) {
+      rd.className = "read";
+      rd.innerHTML = `<b><i>&lambda;</i> = 0 (one-step Actor-Critic):</b> 100% weight sits on <i>k</i> = 1, giving <i>A</i><sub>0</sub><sup>0</sup> = <i>&delta;</i><sub>0</sub> = <span class="num">${A_0.toFixed(2)}</span>. Lowest variance, highest dependence on critic accuracy.`;
+    } else if (gae.lam > 0.97) {
+      rd.className = "read";
+      rd.innerHTML = `<b><i>&lambda;</i> = 1 (Monte Carlo with baseline):</b> 100% weight shifts to the terminal full return <i>G</i><sub>0</sub> &minus; <i>v</i>(<i>s</i><sub>0</sub>) = <span class="num">${A_1.toFixed(2)}</span>. Zero critic bias, highest return variance.`;
+    } else {
+      rd.className = "read good";
+      rd.innerHTML = `At <b><i>&lambda;</i> = <span class="num">${gae.lam.toFixed(2)}</span></b>, <i>&gamma;&lambda;</i> = <span class="num">${gl.toFixed(2)}</span> gives <i>A</i><sub>0</sub><sup>&lambda;</sup> = <span class="num">${A_lam.toFixed(3)}</span>. Notice how the finite-horizon tail weight <i>&lambda;</i><sup>${T}</sup> = <span class="num">${Math.pow(gae.lam, T).toFixed(2)}</span> sits on the full return so all weights sum to 1.`;
+    }
+  }
+
+  function stopGaeAnim() {
+    if (gae.timer) { clearInterval(gae.timer); gae.timer = null; }
+    gae.animMode = null; gae.animStep = -1;
+    document.getElementById("gae-anim-btn").setAttribute("aria-pressed", "false");
+    document.getElementById("gae-trace-btn").setAttribute("aria-pressed", "false");
+  }
+  function startGaeAnim(mode) {
+    const wasSame = gae.animMode === mode;
+    stopGaeAnim();
+    if (wasSame) { renderGAE(); return; }
+    gae.animMode = mode;
+    document.getElementById(mode === "backward" ? "gae-anim-btn" : "gae-trace-btn").setAttribute("aria-pressed", "true");
+    gae.animStep = mode === "backward" ? DELTAS.length - 1 : 0;
+    renderGAE();
+    gae.timer = setInterval(() => {
+      if (mode === "backward") {
+        gae.animStep--;
+        if (gae.animStep < 0) gae.animStep = DELTAS.length - 1;
+      } else {
+        gae.animStep++;
+        if (gae.animStep >= DELTAS.length) gae.animStep = 0;
+      }
+      renderGAE();
+    }, 650);
+  }
+
+  // ====================================================================== PPO
+  const ppo = { A: 1.2, eps: 0.20, rho: 1.00, anim: false, animId: null };
+
+  function ppoVal(rho, A, eps) {
+    const clipped = Math.max(1 - eps, Math.min(1 + eps, rho));
+    return Math.min(rho * A, clipped * A);
+  }
+  function ppoGrad(rho, A, eps) {
+    if (A > 0) return rho > 1 + eps ? 0 : A;
+    if (A < 0) return rho < 1 - eps ? 0 : A;
+    return 0;
+  }
+
+  function renderPPO() {
+    const svg = document.getElementById("svg-ppo");
+    svg.innerHTML = "";
+    const P = { l: 50, r: 22, t: 22, b: 36 };
+    const W = 820 - P.l - P.r, H = 265 - P.t - P.b;
+    const rMin = 0.4, rMax = 1.7;
+    const yLim = Math.max(2.2, Math.abs(ppo.A) * 1.75);
+    const yMin = -yLim, yMax = yLim;
+
+    const xPx = r => P.l + ((r - rMin) / (rMax - rMin)) * W;
+    const yPx = v => P.t + (1 - (v - yMin) / (yMax - yMin)) * H;
+
+    // Trust band [1 - eps, 1 + eps]
+    const xLo = xPx(1 - ppo.eps), xHi = xPx(1 + ppo.eps);
+    svg.appendChild(el("rect", {
+      x: xLo, y: P.t, width: xHi - xLo, height: H,
+      fill: "var(--structure)", "fill-opacity": 0.09
+    }));
+    svg.appendChild(el("line", { x1: xLo, y1: P.t, x2: xLo, y2: P.t + H, stroke: "var(--structure)", "stroke-dasharray": "4 3", "stroke-opacity": 0.6 }));
+    svg.appendChild(el("line", { x1: xHi, y1: P.t, x2: xHi, y2: P.t + H, stroke: "var(--structure)", "stroke-dasharray": "4 3", "stroke-opacity": 0.6 }));
+    svg.appendChild(el("text", { x: xLo, y: P.t - 6, "text-anchor": "middle", fill: "var(--structure)", "font-size": 10.5, class: "mono" }, `1−ε=${(1 - ppo.eps).toFixed(2)}`));
+    svg.appendChild(el("text", { x: xHi, y: P.t - 6, "text-anchor": "middle", fill: "var(--structure)", "font-size": 10.5, class: "mono" }, `1+ε=${(1 + ppo.eps).toFixed(2)}`));
+
+    // Axes
+    const y0 = yPx(0);
+    const x1 = xPx(1);
+    svg.appendChild(el("line", { x1: P.l, y1: y0, x2: P.l + W, y2: y0, stroke: "var(--rule)", "stroke-width": 1.1 }));
+    svg.appendChild(el("line", { x1: x1, y1: P.t, x2: x1, y2: P.t + H, stroke: "var(--rule)", "stroke-width": 1.1, "stroke-dasharray": "2 3" }));
+    svg.appendChild(el("line", { x1: P.l, y1: P.t, x2: P.l, y2: P.t + H, stroke: "var(--rule)", "stroke-width": 1 }));
+    svg.appendChild(el("line", { x1: P.l, y1: P.t + H, x2: P.l + W, y2: P.t + H, stroke: "var(--rule)", "stroke-width": 1.1 }));
+
+    for (const rv of [0.5, 0.8, 1.0, 1.2, 1.5]) {
+      const px = xPx(rv);
+      svg.appendChild(el("line", { x1: px, y1: P.t + H, x2: px, y2: P.t + H + 4, stroke: "var(--muted)" }));
+      svg.appendChild(el("text", { x: px, y: P.t + H + 16, "text-anchor": "middle", fill: "var(--muted)", "font-size": 10.5, class: "mono" }, rv.toFixed(1)));
+    }
+    svg.appendChild(el("text", { x: P.l + W / 2, y: P.t + H + 31, "text-anchor": "middle", fill: "var(--muted)", "font-size": 11 }, "probability ratio ρ = π_w(a|s) / π_old(a|s)"));
+
+    for (const yv of [-2, -1, 0, 1, 2]) {
+      if (yv < yMin + 0.1 || yv > yMax - 0.1) continue;
+      const py = yPx(yv);
+      svg.appendChild(el("text", { x: P.l - 7, y: py + 3.5, "text-anchor": "end", fill: "var(--muted)", "font-size": 10.2, class: "mono" }, yv.toFixed(0)));
+    }
+
+    // Unclipped linear surrogate rho * A
+    svg.appendChild(el("line", {
+      x1: xPx(rMin), y1: yPx(rMin * ppo.A), x2: xPx(rMax), y2: yPx(rMax * ppo.A),
+      stroke: "var(--muted)", "stroke-width": 1.4, "stroke-dasharray": "5 4", "stroke-opacity": 0.65
+    }));
+
+    // Clipped PPO curve split into active vs flat segments
+    const pts = [];
+    for (let i = 0; i <= 180; i++) {
+      const r = rMin + (i / 180) * (rMax - rMin);
+      pts.push([r, ppoVal(r, ppo.A, ppo.eps)]);
+    }
+    let dClip = "";
+    pts.forEach(([r, v], idx) => {
+      dClip += (idx === 0 ? "M " : " L ") + `${xPx(r).toFixed(1)} ${yPx(v).toFixed(1)}`;
+    });
+    svg.appendChild(el("path", { d: dClip, fill: "none", stroke: "var(--structure)", "stroke-width": 2.8, "stroke-linejoin": "round" }));
+
+    // Highlight flat plateau label
+    if (Math.abs(ppo.A) > 0.05) {
+      const flatX = ppo.A > 0 ? xPx((1 + ppo.eps + rMax) / 2) : xPx((rMin + 1 - ppo.eps) / 2);
+      const flatY = yPx(ppoVal(ppo.A > 0 ? rMax : rMin, ppo.A, ppo.eps)) + (ppo.A > 0 ? -12 : 17);
+      svg.appendChild(el("text", {
+        x: flatX, y: flatY, "text-anchor": "middle", fill: "var(--neg)", "font-size": 11, "font-weight": 600
+      }, "clipped: ∂ℓ/∂ρ = 0"));
+
+      const actX = ppo.A > 0 ? xPx((rMin + 1 - ppo.eps) / 2) : xPx((1 + ppo.eps + rMax) / 2);
+      const actY = yPx(ppoVal(ppo.A > 0 ? (rMin + 1 - ppo.eps) / 2 : (1 + ppo.eps + rMax) / 2, ppo.A, ppo.eps)) + (ppo.A > 0 ? -14 : 18);
+      svg.appendChild(el("text", {
+        x: actX, y: actY, "text-anchor": "middle", fill: "var(--pos)", "font-size": 11, "font-weight": 600
+      }, "wrong direction: unclipped"));
+    }
+
+    // Current point (rho, ell^CLIP(rho))
+    const val = ppoVal(ppo.rho, ppo.A, ppo.eps);
+    const grad = ppoGrad(ppo.rho, ppo.A, ppo.eps);
+    const cx = xPx(ppo.rho), cy = yPx(val);
+    const isClipped = Math.abs(grad) < 1e-6 && Math.abs(ppo.A) > 1e-6;
+    const ptCol = isClipped ? "var(--neg)" : "var(--pos)";
+
+    // Vertical drop line
+    svg.appendChild(el("line", { x1: cx, y1: P.t + H, x2: cx, y2: cy, stroke: ptCol, "stroke-width": 1.2, "stroke-dasharray": "3 3", "stroke-opacity": 0.6 }));
+
+    // Gradient ascent direction arrow along x
+    if (!isClipped && Math.abs(grad) > 1e-6) {
+      const dir = grad > 0 ? 1 : -1;
+      const ax2 = Math.max(P.l + 10, Math.min(P.l + W - 10, cx + dir * 42));
+      svg.appendChild(el("line", { x1: cx, y1: cy, x2: ax2, y2: cy, stroke: "var(--pos)", "stroke-width": 2.4 }));
+      svg.appendChild(el("polygon", {
+        points: `${ax2},${cy} ${ax2 - dir * 7},${cy - 4.5} ${ax2 - dir * 7},${cy + 4.5}`,
+        fill: "var(--pos)"
+      }));
+    }
+
+    svg.appendChild(el("circle", { cx, cy, r: 5.5, fill: ptCol, stroke: "var(--raised)", "stroke-width": 2 }));
+
+    // Readout
+    const rd = document.getElementById("ppo-read");
+    if (Math.abs(ppo.A) < 1e-6) {
+      rd.className = "read";
+      rd.innerHTML = `With <i>A</i> = 0, the objective is identically zero for every ratio <i>&rho;</i>.`;
+    } else if (isClipped) {
+      rd.className = "read warn";
+      rd.innerHTML = `<b>Clipped at <i>&rho;</i> = <span class="num">${ppo.rho.toFixed(2)}</span>:</b> <i>&ell;</i><sup>CLIP</sup> = <span class="num">${val.toFixed(2)}</span> and &part;<i>&ell;</i><sup>CLIP</sup>/&part;<i>&rho;</i> = <span class="num">0</span>. The policy has already moved beyond the ${ppo.A > 0 ? `upper bound 1 + <i>&epsilon;</i> = ${(1 + ppo.eps).toFixed(2)}` : `lower bound 1 &minus; <i>&epsilon;</i> = ${(1 - ppo.eps).toFixed(2)}`} in the improving direction, so further gradient ascent stops.`;
+    } else {
+      const wrongWay = (ppo.A > 0 && ppo.rho < 1 - ppo.eps) || (ppo.A < 0 && ppo.rho > 1 + ppo.eps);
+      rd.className = "read good";
+      rd.innerHTML = `<b>Active gradient at <i>&rho;</i> = <span class="num">${ppo.rho.toFixed(2)}</span>:</b> <i>&ell;</i><sup>CLIP</sup> = <span class="num">${val.toFixed(2)}</span>, &part;<i>&ell;</i><sup>CLIP</sup>/&part;<i>&rho;</i> = <span class="num">${grad >= 0 ? "+" : ""}${grad.toFixed(2)}</span>. ${wrongWay ? "Even outside the trust band, moving in the wrong direction stays unclipped so ascent can pull the policy back." : "Inside the active region, gradient ascent pushes <i>&rho;</i> " + (ppo.A > 0 ? "upward toward 1 + <i>&epsilon;</i>." : "downward toward 1 &minus; <i>&epsilon;</i>.")}`;
+    }
+  }
+
+  function stopPpoAnim() {
+    ppo.anim = false;
+    if (ppo.animId) { cancelAnimationFrame(ppo.animId); ppo.animId = null; }
+    document.getElementById("ppo-step-btn").setAttribute("aria-pressed", "false");
+    document.getElementById("ppo-step-btn").textContent = "Animate ascent";
+  }
+
+  function startPpoAnim() {
+    if (ppo.anim) { stopPpoAnim(); return; }
+    ppo.anim = true;
+    document.getElementById("ppo-step-btn").setAttribute("aria-pressed", "true");
+    document.getElementById("ppo-step-btn").textContent = "Stop ascent";
+    // Start slightly on the wrong side so the student watches it cross the band and stop at the clip boundary
+    ppo.rho = ppo.A >= 0 ? Math.max(0.55, 1 - ppo.eps - 0.2) : Math.min(1.55, 1 + ppo.eps + 0.2);
+    let last = performance.now();
+    function step(now) {
+      if (!ppo.anim) return;
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const g = ppoGrad(ppo.rho, ppo.A, ppo.eps);
+      if (Math.abs(g) < 1e-6) {
+        // Nudge slightly into the clipped plateau so the zero-gradient stop is clear, then stop
+        renderPPO();
+        stopPpoAnim();
+        return;
+      }
+      ppo.rho = Math.max(0.45, Math.min(1.65, ppo.rho + Math.sign(g) * dt * 0.42));
+      document.getElementById("rho-in").value = ppo.rho.toFixed(2);
+      document.getElementById("rho-out").textContent = ppo.rho.toFixed(2);
+      renderPPO();
+      ppo.animId = requestAnimationFrame(step);
+    }
+    ppo.animId = requestAnimationFrame(step);
+  }
+
+  // Wiring
+  const lamIn = document.getElementById("lam-in");
+  lamIn.addEventListener("input", () => {
+    gae.lam = +lamIn.value;
+    document.getElementById("lam-out").textContent = gae.lam.toFixed(2);
+    renderGAE();
+  });
+  const gamIn = document.getElementById("gam-in");
+  gamIn.addEventListener("input", () => {
+    gae.gam = +gamIn.value;
+    document.getElementById("gam-out").textContent = gae.gam.toFixed(2);
+    renderGAE();
+  });
+  document.getElementById("gae-anim-btn").addEventListener("click", () => startGaeAnim("backward"));
+  document.getElementById("gae-trace-btn").addEventListener("click", () => startGaeAnim("forward"));
+
+  const advIn = document.getElementById("adv-in");
+  advIn.addEventListener("input", () => {
+    stopPpoAnim();
+    ppo.A = +advIn.value;
+    document.getElementById("adv-out").textContent = (ppo.A >= 0 ? "+" : "") + ppo.A.toFixed(1);
+    renderPPO();
+  });
+  const epsIn = document.getElementById("eps-in");
+  epsIn.addEventListener("input", () => {
+    stopPpoAnim();
+    ppo.eps = +epsIn.value;
+    document.getElementById("eps-out").textContent = ppo.eps.toFixed(2);
+    renderPPO();
+  });
+  const rhoIn = document.getElementById("rho-in");
+  rhoIn.addEventListener("input", () => {
+    stopPpoAnim();
+    ppo.rho = +rhoIn.value;
+    document.getElementById("rho-out").textContent = ppo.rho.toFixed(2);
+    renderPPO();
+  });
+  document.getElementById("flip-a-btn").addEventListener("click", () => {
+    stopPpoAnim();
+    ppo.A = -ppo.A || 1.2;
+    advIn.value = ppo.A.toFixed(1);
+    document.getElementById("adv-out").textContent = (ppo.A >= 0 ? "+" : "") + ppo.A.toFixed(1);
+    renderPPO();
+  });
+  document.getElementById("ppo-step-btn").addEventListener("click", startPpoAnim);
+
+  // View routing (#view=gae | #view=ppo hides tabs for single-panel book embedding)
+  function showTab(tab) {
+    document.getElementById("view-gae").hidden = tab !== "gae";
+    document.getElementById("view-ppo").hidden = tab !== "ppo";
+    document.querySelectorAll("#view-tabs button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tab === tab)));
+    if (tab === "gae") renderGAE(); else renderPPO();
+  }
+  document.querySelectorAll("#view-tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+  const m = location.hash.match(/view=(gae|ppo)/);
+  if (m) {
+    document.getElementById("view-tabs").hidden = true;
+    showTab(m[1]);
+  } else {
+    showTab("gae");
+  }
+
+  syncTheme();
+  try {
+    if (window.parent !== window) {
+      new MutationObserver(syncTheme).observe(window.parent.document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    }
+  } catch (e) {}
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncTheme);
+})();
+</script>
+</body>
+</html>
