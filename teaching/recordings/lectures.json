@@ -259,6 +259,19 @@
         "fitted-q-iteration"
       ],
       "redact": []
+    },
+    "2026-12-07": {
+      "title": {
+        "en": "Last in-person lecture and final exam logistics; recap of NFQCA and DDPG; gradient estimation: the derivative of an expectation, change of measure and change of variable; likelihood ratio and score function estimators; REINFORCE and LLM fine-tuning with RLOO and GRPO; reward-to-go, control variates and baselines; generalized advantage estimation; reparameterization, IPA and Gumbel-Softmax; GFlowNets and path consistency learning",
+        "fr": "Dernier cours en présence et modalités de l'examen final ; rappel de NFQCA et DDPG ; estimation de gradient : la dérivée d'une espérance, changement de mesure et changement de variable ; estimateurs par rapport de vraisemblance et par fonction de score ; REINFORCE et l'ajustement des grands modèles de langue avec RLOO et GRPO ; récompenses à venir, variables de contrôle et valeurs de référence ; estimation généralisée de l'avantage ; reparamétrisation, IPA et Gumbel-Softmax ; GFlowNets et apprentissage par cohérence des chemins"
+      },
+      "chapters": [
+        "amortized-action-optimization",
+        "gradient-estimation",
+        "policy-gradients",
+        "regularized-policy-learning"
+      ],
+      "redact": []
     }
   },
   "corrections": {

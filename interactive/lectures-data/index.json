@@ -5,8 +5,153 @@
   "fr": "Automne 2026"
  },
  "folder_url": "https://drive.google.com/drive/folders/1iwN-j6IJP9l8EOkXrcxy4DpWRNcTixr8",
- "updated": "2026-12-02",
+ "updated": "2026-12-07",
  "lectures": [
+  {
+   "date": "2026-12-07",
+   "week": 14,
+   "title": {
+    "en": "Last in-person lecture and final exam logistics; recap of NFQCA and DDPG; gradient estimation: the derivative of an expectation, change of measure and change of variable; likelihood ratio and score function estimators; REINFORCE and LLM fine-tuning with RLOO and GRPO; reward-to-go, control variates and baselines; generalized advantage estimation; reparameterization, IPA and Gumbel-Softmax; GFlowNets and path consistency learning",
+    "fr": "Dernier cours en présence et modalités de l'examen final ; rappel de NFQCA et DDPG ; estimation de gradient : la dérivée d'une espérance, changement de mesure et changement de variable ; estimateurs par rapport de vraisemblance et par fonction de score ; REINFORCE et l'ajustement des grands modèles de langue avec RLOO et GRPO ; récompenses à venir, variables de contrôle et valeurs de référence ; estimation généralisée de l'avantage ; reparamétrisation, IPA et Gumbel-Softmax ; GFlowNets et apprentissage par cohérence des chemins"
+   },
+   "chapters": [
+    {
+     "slug": "amortized-action-optimization",
+     "title": "Amortized Action Optimization"
+    },
+    {
+     "slug": "gradient-estimation",
+     "title": "Gradient Estimation for Stochastic Objectives"
+    },
+    {
+     "slug": "policy-gradients",
+     "title": "Policy Gradients and Actor-Critic"
+    },
+    {
+     "slug": "regularized-policy-learning",
+     "title": "Regularized and Residual-Based Policy Learning"
+    }
+   ],
+   "drive": "https://drive.google.com/file/d//view",
+   "duration_ms": 6544690,
+   "thumb": "2026-12-07.jpg",
+   "paragraphs": 115,
+   "cleaned": true,
+   "tldr": [
+    {
+     "notion": {
+      "en": "The critic in NFQCA and DDPG must be differentiable in the action",
+      "fr": "Dans NFQCA et DDPG, le critique doit être dérivable par rapport à l'action"
+     },
+     "p": 6,
+     "exam": false
+    },
+    {
+     "notion": {
+      "en": "RL as the derivative of an expectation",
+      "fr": "L'apprentissage par renforcement comme dérivée d'une espérance"
+     },
+     "p": 9,
+     "exam": true
+    },
+    {
+     "notion": {
+      "en": "Two families of derivative estimators",
+      "fr": "Deux familles d'estimateurs de dérivée"
+     },
+     "p": 19,
+     "exam": true
+    },
+    {
+     "notion": {
+      "en": "Likelihood ratio through importance sampling",
+      "fr": "Le rapport de vraisemblance par échantillonnage préférentiel"
+     },
+     "p": 21,
+     "exam": true
+    },
+    {
+     "notion": {
+      "en": "The score function estimator is the case q = p",
+      "fr": "L'estimateur par fonction de score est le cas q = p"
+     },
+     "p": 33,
+     "exam": true
+    },
+    {
+     "notion": {
+      "en": "The dynamics cancel: REINFORCE is model-free",
+      "fr": "La dynamique disparaît : REINFORCE se passe de modèle"
+     },
+     "p": 50,
+     "exam": true
+    },
+    {
+     "notion": {
+      "en": "LLMs as policies in a degenerate MDP",
+      "fr": "Les grands modèles de langue comme politiques dans un PDM dégénéré"
+     },
+     "p": 56,
+     "exam": false
+    },
+    {
+     "notion": {
+      "en": "Reward-to-go from the zero-mean score identity",
+      "fr": "Les récompenses à venir grâce à l'identité du score de moyenne nulle"
+     },
+     "p": 62,
+     "exam": true
+    },
+    {
+     "notion": {
+      "en": "Control variates and the optimal coefficient",
+      "fr": "Variables de contrôle et coefficient optimal"
+     },
+     "p": 66,
+     "exam": true
+    },
+    {
+     "notion": {
+      "en": "From the optimal baseline to the value function",
+      "fr": "De la valeur de référence optimale à la fonction de valeur"
+     },
+     "p": 74,
+     "exam": true
+    },
+    {
+     "notion": {
+      "en": "Generalized advantage estimation",
+      "fr": "Estimation généralisée de l'avantage"
+     },
+     "p": 86,
+     "exam": true
+    },
+    {
+     "notion": {
+      "en": "Reparameterization (change of variable, IPA)",
+      "fr": "Reparamétrisation (changement de variable, IPA)"
+     },
+     "p": 93,
+     "exam": true
+    },
+    {
+     "notion": {
+      "en": "Gumbel-Softmax for discrete actions",
+      "fr": "Gumbel-Softmax pour les actions discrètes"
+     },
+     "p": 101,
+     "exam": false
+    },
+    {
+     "notion": {
+      "en": "GFlowNets and path consistency learning",
+      "fr": "GFlowNets et apprentissage par cohérence des chemins"
+     },
+     "p": 110,
+     "exam": false
+    }
+   ]
+  },
   {
    "date": "2026-11-30",
    "week": 13,
