@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Final Exam Practice</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<script>
+window.MathJax = {
+  tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']] },
+  svg: { fontCache: 'global' },
+  options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+};
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.js"></script>
+<style>
+/* Layout: one reading column in study mode; one full-viewport card in presenter mode. Palette and type follow the book's custom.css. */
+:root {
+  --font-display: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --bg: #f6f7f4;
+  --bg-raised: #ffffff;
+  --bg-sunken: #eaeeec;
+  --ink: #1b2430;
+  --ink-muted: #5c6874;
+  --rule: #d2d9d7;
+  --structure: #2f6f8f;
+  --structure-soft: #e2edf1;
+  --good: #2e7d5b;
+  --good-soft: #e4f0e9;
+  --warn: #b8860b;
+  --warn-soft: #f5ecd2;
+  --bad: #a83a32;
+  --bad-soft: #f5e5e3;
+  --shadow: 0 1px 2px rgba(20, 30, 40, 0.06);
+  --radius: 6px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121920; --bg-raised: #1b2430; --bg-sunken: #0d141a;
+    --ink: #edf1f1; --ink-muted: #a8b2b9; --rule: #34434d;
+    --structure: #7fb3cf; --structure-soft: #1f3540;
+    --good: #7cc8a4; --good-soft: #1d3a2d;
+    --warn: #e0b64a; --warn-soft: #3d3418;
+    --bad: #e08a82; --bad-soft: #432323;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121920; --bg-raised: #1b2430; --bg-sunken: #0d141a;
+  --ink: #edf1f1; --ink-muted: #a8b2b9; --rule: #34434d;
+  --structure: #7fb3cf; --structure-soft: #1f3540;
+  --good: #7cc8a4; --good-soft: #1d3a2d;
+  --warn: #e0b64a; --warn-soft: #3d3418;
+  --bad: #e08a82; --bad-soft: #432323;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-sans); font-size: 1rem; line-height: 1.55;
+  padding-block: 0; padding-inline: 16px;
+}
+.wrap { max-width: 46rem; margin: 0 auto; padding-block: 1.5rem 4rem; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 600; text-wrap: balance; line-height: 1.2; margin: 0; }
+h1 { font-size: 2.1rem; }
+h2 { font-size: 1.35rem; margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
+h2 small { font-family: var(--font-sans); font-weight: 500; font-size: .8rem; color: var(--ink-muted); margin-left: .6rem; letter-spacing: .02em; }
+p { margin: .5rem 0; }
+.lede { color: var(--ink-muted); max-width: 40rem; }
+.toolbar { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; margin-top: 1rem; }
+button {
+  font: 500 .85rem/1 var(--font-sans); color: var(--ink);
+  background: var(--bg-raised); border: 1px solid var(--rule); border-radius: 999px;
+  padding: .55rem .9rem; cursor: pointer; box-shadow: var(--shadow);
+}
+button:hover { border-color: var(--structure); }
+button:focus-visible { outline: 3px solid var(--structure-soft); outline-offset: 2px; }
+button.primary { background: var(--structure); color: #fff; border-color: var(--structure); }
+.kbd { font-family: var(--font-mono); font-size: .75rem; color: var(--ink-muted); }
+.progress { font-family: var(--font-mono); font-size: .8rem; color: var(--ink-muted); margin-left: auto; font-variant-numeric: tabular-nums; }
+
+/* Question cards */
+.q { background: var(--bg-raised); border: 1px solid var(--rule); border-radius: var(--radius); box-shadow: var(--shadow); padding: 1.1rem 1.25rem 1.25rem; margin-top: 1rem; }
+.q-head { display: flex; flex-wrap: wrap; gap: .4rem .6rem; align-items: baseline; margin-bottom: .5rem; }
+.q-num { font-family: var(--font-mono); font-size: .8rem; color: var(--structure); font-weight: 500; }
+.tag { font-size: .7rem; letter-spacing: .05em; text-transform: uppercase; padding: .15rem .5rem; border-radius: 999px; background: var(--bg-sunken); color: var(--ink-muted); }
+.tag.core { background: var(--structure-soft); color: var(--structure); }
+.tag.min { font-family: var(--font-mono); text-transform: none; letter-spacing: 0; }
+.stem { font-size: 1.02rem; }
+.stem p { margin: .4rem 0; }
+.opts { list-style: none; padding: 0; margin: .9rem 0 0; display: grid; gap: .45rem; }
+.opts li {
+  display: grid; grid-template-columns: 1.6rem 1fr; gap: .5rem; align-items: start;
+  padding: .55rem .7rem; border: 1px solid var(--rule); border-radius: var(--radius);
+  cursor: pointer; background: var(--bg);
+}
+.opts li:hover { border-color: var(--structure); }
+.opts li .letter { font-family: var(--font-mono); font-size: .8rem; color: var(--ink-muted); padding-top: .15rem; }
+.opts li.picked { border-color: var(--structure); }
+.q.revealed .opts li[data-correct] { border-color: var(--good); background: var(--good-soft); }
+.q.revealed .opts li.picked:not([data-correct]) { border-color: var(--bad); background: var(--bad-soft); }
+.q.revealed .opts li { cursor: default; }
+.parts { margin: .6rem 0 0; padding-left: 1.3rem; }
+.parts li { margin: .3rem 0; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .9rem; align-items: center; }
+.verdict { font-size: .85rem; font-weight: 500; }
+.verdict.ok { color: var(--good); }
+.verdict.no { color: var(--bad); }
+.expl, .sol { margin-top: .9rem; padding: .8rem .95rem; border-left: 3px solid var(--structure); background: var(--structure-soft); border-radius: 0 var(--radius) var(--radius) 0; font-size: .95rem; }
+.expl p:first-child, .sol p:first-child { margin-top: 0; }
+.expl p:last-child, .sol p:last-child { margin-bottom: 0; }
+.sol .pt, .expl .pt { font-weight: 600; color: var(--structure); margin: 1.1rem 0 .35rem; }
+.sol .pt:first-child, .expl .pt:first-child { margin-top: 0; }
+.sol .res, .expl .res { font-weight: 600; }
+.sol table, .expl table { border-collapse: collapse; margin: .5rem 0 .7rem; font-size: .95em; display: block; overflow-x: auto; }
+.sol th, .expl th, .sol td, .expl td { padding: .3rem .65rem; border-bottom: 1px solid var(--rule); text-align: left; white-space: nowrap; }
+.sol th, .expl th { font-weight: 600; }
+.sol ul, .expl ul, .sol ol, .expl ol { margin: .3rem 0 .5rem; padding-left: 1.3rem; }
+.sol li, .expl li { margin: .2rem 0; }
+.rehearses { margin-top: .75rem; font-size: .8rem; color: var(--ink-muted); }
+.rehearses b { font-weight: 500; color: var(--ink); }
+code { font-family: var(--font-mono); font-size: .9em; background: var(--bg-sunken); padding: .05em .3em; border-radius: 3px; }
+pre { font-family: var(--font-mono); font-size: .85rem; line-height: 1.45; background: var(--bg-sunken); border-radius: var(--radius); padding: .75rem .9rem; overflow-x: auto; margin: .6rem 0; }
+pre code { background: none; padding: 0; font-size: inherit; }
+mjx-container { overflow-x: auto; overflow-y: hidden; max-width: 100%; }
+mjx-container[display="true"] { margin: .6rem 0 !important; }
+.note { font-size: .85rem; color: var(--ink-muted); }
+
+/* Presenter mode */
+body.presenter { overflow: hidden; }
+body.presenter .wrap { max-width: none; padding: 0; height: 100%; display: flex; flex-direction: column; }
+body.presenter .intro, body.presenter h2, body.presenter .q { display: none; }
+body.presenter .q.current { display: block; flex: 1; overflow: auto; border: 0; box-shadow: none; background: var(--bg); margin: 0; padding: 2.5vh 6vw 10vh; font-size: calc(1rem + 0.9vw); }
+body.presenter .q.current .stem { font-size: calc(1.05rem + 1vw); max-width: 60ch; }
+body.presenter .q.current .opts { max-width: 70ch; gap: .6rem; }
+body.presenter .q.current .expl, body.presenter .q.current .sol { max-width: 70ch; font-size: calc(.95rem + .6vw); }
+body.presenter .q.current .parts { max-width: 65ch; }
+body.presenter .q.current pre { font-size: calc(.85rem + .5vw); max-width: 70ch; }
+body.presenter .q.current .q-num { font-size: calc(.8rem + .4vw); }
+body.presenter .q.current .rehearses { display: none; }
+body.presenter .q.current .actions { display: none; }
+.deck {
+  display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  padding: .5rem 1rem calc(.5rem + env(safe-area-inset-bottom, 0px));
+  background: var(--bg-raised); border-top: 1px solid var(--rule);
+  align-items: center; gap: .6rem; flex-wrap: wrap;
+}
+body.presenter .deck { display: flex; }
+.deck .where { font-family: var(--font-mono); font-size: .85rem; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.deck .block-name { font-family: var(--font-display); font-size: 1rem; }
+.deck .spacer { flex: 1; }
+.deck .kbd { display: none; }
+@media (min-width: 700px) { .deck .kbd { display: inline; } }
+@media (prefers-reduced-motion: no-preference) { .opts li { transition: border-color .12s ease, background .12s ease; } }
+.graph { margin: .8rem 0 .4rem; color: var(--ink); }
+.graph svg { width: 100%; max-width: 330px; height: auto; display: block; }
+body.presenter .q.current .graph svg { max-width: 420px; }
+.stem .parts { margin-top: .4rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="intro">
+  <h1>Final Exam Practice</h1>
+  <p class="lede">IFT 6162, in-class practice for the final exam, Monday December 14, 2026, 10:30 to 12:30, Mila Auditorium 1, on paper. The final follows the whole course, from trajectory optimization to deep reinforcement learning. This practice concentrates on what came after the second midterm and on how the pieces connect: framing a problem and choosing the tool (A), the fitted Q iteration recipe and its levers (B), the maximization bias and double Q (C), MPC with a learned cost-to-go (D), continuous actions with NFQCA and DDPG (E), and the derivative estimators of December 7: score function, REINFORCE and baselines, GAE, reparameterization (F). Work each question before you reveal the answer. Items marked <span class="tag core">core</span> are the ones to make sure you can do.</p>
+  <div class="toolbar">
+    <button id="btn-presenter" class="primary" type="button">Presenter mode</button>
+    <button id="btn-core" type="button">Core only: off</button>
+    <button id="btn-reset" type="button">Clear my answers</button>
+    <span class="kbd">In presenter mode: ← → move, R reveals, Esc exits</span>
+    <span class="progress" id="progress"></span>
+  </div>
+</header>
+
+<h2 data-block="A">A. Formulate, then pick the tool <small>one system, four states of knowledge</small></h2>
+
+<article class="q" id="q1" data-type="work" data-core="1" data-min="7" data-block="A">
+  <div class="q-head"><span class="q-num">Q1</span><span class="tag core">core</span><span class="tag min">7 min, on paper</span></div>
+  <div class="stem">
+    <p>A grower heats a greenhouse from 18:00 to 6:00. The inside temperature follows \(\dot x = -a\,(x - x_{\mathrm{out}}(t)) + b\,u\), with \(a, b > 0\) known, \(x_{\mathrm{out}}\) the outside temperature and \(u(t) \in [0, 1]\) the heater power. The grower <strong>minimizes</strong> the energy bill \(\int_0^{12} p(t)\,u(t)\,dt\), and frost is not allowed: \(x(t) \ge 5\,^\circ\)C must hold at every time of the night.</p>
+    <p>Each line below changes what the grower knows. For each line, choose the best tool and write the words of the line that point to it.</p>
+    <p class="note">Tools: (A) single shooting, (B) direct collocation, (C) model predictive control, (D) backward induction on a grid, (E) fitted Q iteration on logged data, (F) DQN with a simulator.</p>
+  </div>
+  <ol class="parts" type="1">
+    <li>Model and weather forecast trusted; one plan is computed at 18:00.</li>
+    <li>The forecast is off by a few degrees; the temperature is measured every 10 minutes.</li>
+    <li>The outside temperature is random with a known distribution; the grower wants a rule for every temperature and every hour.</li>
+    <li>No model; three winters of hourly logs from human growers; no experiments on the plants.</li>
+  </ol>
+  <div class="actions"><button type="button" class="reveal">Show solution</button></div>
+  <div class="sol" hidden>
+    <p>The system is the same in all four lines. What changes is what the grower knows: whether the model is trusted, whether measurements arrive during the night, whether the noise has a known law, and whether there is a model at all. Read each line for that.</p>
+    <table>
+      <tr><th>Line</th><th>Tool</th><th>Words that point to it</th></tr>
+      <tr><td>1</td><td>(B) direct collocation</td><td>one plan, trusted model; \(x(t) \ge 5\) at every time</td></tr>
+      <tr><td>2</td><td>(C) MPC</td><td>forecast off; measured every 10 minutes</td></tr>
+      <tr><td>3</td><td>(D) backward induction</td><td>known distribution; a rule for every state and hour</td></tr>
+      <tr><td>4</td><td>(E) offline FQI</td><td>no model; logs only; no experiments</td></tr>
+    </table>
+    <p class="pt">Line 1: direct collocation</p>
+    <p>The plan is computed once, for one known initial state, with a model we trust. That is trajectory optimization. The frost limit is a constraint on the <em>state</em> at every time. A simultaneous method such as collocation keeps the states as decision variables, so it can bound them directly at every node. Single shooting eliminates the states by simulating them, so it could only penalize a violation; this is why (A) is the wrong pick.</p>
+    <p class="pt">Line 2: MPC</p>
+    <p>With a wrong forecast, an open-loop plan computed at 18:00 drifts away from what really happens. MPC re-solves the problem every 10 minutes from the measured temperature, applies the first control of the new plan, and repeats. The measurement closes the loop, so the controller is robust to the model error even though each solve uses the imperfect model. Inside each solve, the transcription can still be collocation as in line 1.</p>
+    <p class="pt">Line 3: backward induction</p>
+    <p>A disturbance with a known distribution makes the night a finite-horizon stochastic control problem (an MDP with 12 hourly stages). The grower asks for a decision rule \(\pi_t(x)\) for every hour \(t\) and every temperature \(x\), and that is exactly what backward induction returns. One plan from one initial state would not be enough.</p>
+    <p class="pt">Line 4: fitted Q iteration on the logs</p>
+    <p>There is no model and no simulator, so (D) and (F) are out. No experiments are allowed, so the method must learn from a fixed batch of logged transitions \((s, u, c, s')\). That is the setting of Ernst's offline fitted Q iteration.</p>
+    <p class="res">(F) fits none of the lines: no line gives a simulator. It is the distractor.</p>
+  </div>
+  <p class="rehearses"><b>Rehearses:</b> problem framing; choosing among trajectory optimization, MPC, DP and fitted methods from what is known.</p>
+</article>
+
+<article class="q" id="q2" data-type="mcq" data-core="1" data-min="2" data-block="A">
+  <div class="q-head"><span class="q-num">Q2</span><span class="tag core">core</span><span class="tag min">2 min</span></div>
+  <div class="stem">
+    <p>In line 4 of Q1, the grower now wants one rule for the whole winter and discounts by \(\gamma\) per hour. A logged transition is \((s_i, u_i, c_i, s'_i)\) and the heater settings are \(u \in \{0, \tfrac12, 1\}\). Which target does iteration \(n\) of fitted Q iteration use, and why learn \(q(s, u)\) rather than \(v(s)\)?</p>
+  </div>
+  <ol class="opts">
+    <li><span class="letter">a</span><span>\(y_i = c_i + \gamma \max_{u'} q(s'_i, u'; \theta_n)\); learning \(q\) is cheaper because it has fewer inputs</span></li>
+    <li data-correct><span class="letter">b</span><span>\(y_i = c_i + \gamma \min_{u'} q(s'_i, u'; \theta_n)\); acting from \(v\) would need the model \(p\), which does not exist here, while acting from \(q\) only needs a min over three settings</span></li>
+    <li><span class="letter">c</span><span>\(y_i = c_i + \gamma \sum_j p(j \mid s_i, u_i) \min_{u'} q(j, u'; \theta_n)\); learning \(q\) makes the target unbiased</span></li>
+    <li><span class="letter">d</span><span>\(y_i = c_i + \gamma \min_{u'} q(s'_i, u'; \theta_{n+1})\), with the parameters being fitted, so that the target improves during the fit</span></li>
+  </ol>
+  <div class="actions"><span class="verdict"></span></div>
+  <div class="expl" hidden>
+    <p class="pt">Answer: (b)</p>
+    <p>The grower minimizes cost, so the backup takes a min. The expectation over the next state is replaced by the one logged next state \(s'_i\), a Monte Carlo average with a single sample, and the targets use the frozen parameters \(\theta_n\) of the previous iteration:</p>
+    \[ y_i = c_i + \gamma \min_{u' \in \{0, \frac12, 1\}} q(s'_i, u'; \theta_n). \]
+    <p>To act from a value function \(v\), the grower would have to compute \(\min_u \{ c(s,u) + \gamma \sum_j p(j \mid s, u)\, v(j) \}\), which needs \(p\). From \(q\), acting is \(\min_u q(s, u)\) over three settings: no model needed.</p>
+    <p class="pt">Why not the others</p>
+    <ul>
+      <li><b>(a)</b> A max is for rewards; here costs are minimized. And \(q\) has more inputs than \(v\), not fewer.</li>
+      <li><b>(c)</b> There is no \(p\) to sum over: the logs give samples, not probabilities.</li>
+      <li><b>(d)</b> Targets built from the parameters being fitted move during the fit. Fitted Q iteration freezes them at \(\theta_n\); this is what the target network and the stop gradient implement later.</li>
+    </ul>
+  </div>
+  <p class="rehearses"><b>Rehearses:</b> the FQI target with costs and discount; why model-free control learns \(q\).</p>
+</article>
+
+<h2 data-block="B">B. One recipe, many algorithms <small>fitted Q iteration and its levers</small></h2>
+
+<article class="q" id="q3" data-type="mcq" data-core="1" data-min="3" data-block="B">
+  <div class="q-head"><span class="q-num">Q3</span><span class="tag core">core</span><span class="tag min">3 min</span></div>
+  <div class="stem">
+    <p>The recipe of fitted Q iteration, for a reward that is <strong>maximized</strong>:</p>
+    <pre>for n = 0, 1, 2, ...                         # outer loop: value iteration
+  1. targets  y_i = r_i + γ max_a' q(s'_i, a'; θ_n)   for every i
+  2. start    θ ← θ_n   (warm start)  or a random θ
+  3. fit      repeat K times: θ ← θ − α ∇_θ Σ_i (q(s_i, a_i; θ) − y_i)²
+  4.          θ_{n+1} ← θ</pre>
+    <p>The code below implements it online, with a replay buffer. It is correct.</p>
+<pre><code>1  def loss(theta, batch):
+2      s, a, r, s2 = batch
+3      y = r + gamma * q(s2, theta_target).max(axis=1)
+4      y = stop_gradient(y)
+5      return ((q(s, theta)[range(len(a)), a] - y) ** 2).mean()
+6
+7  for t in range(num_steps):
+8      theta = theta - alpha * grad(loss)(theta, buffer.sample(32))
+9      if t % C == 0:
+10         theta_target = theta</code></pre>
+    <p>Which reading is right?</p>
+  </div>
+  <ol class="opts">
+    <li><span class="letter">a</span><span><code>theta_target</code> is \(\theta_{n+1}\), \(K = 32\), and with \(C = 1\) the code becomes policy iteration</span></li>
+    <li><span class="letter">b</span><span><code>theta_target</code> is \(\theta_0\), \(K = \infty\), and with \(C = 1\) the code becomes fitted Q iteration with trees</span></li>
+    <li><span class="letter">c</span><span><code>theta_target</code> is the average of past parameters, \(K = 1\), and with \(C = 1\) the code becomes double Q-learning</span></li>
+    <li data-correct><span class="letter">d</span><span><code>theta_target</code> is \(\theta_n\), \(K = C\), and with \(C = 1\), a batch of one, the latest transition discarded after use, the code becomes Q-learning</span></li>
+  </ol>
+  <div class="actions"><span class="verdict"></span></div>
+  <div class="expl" hidden>
+    <p class="pt">Answer: (d)</p>
+    <p>Line 3 computes the targets of step 1, and it uses <code>theta_target</code>: so <code>theta_target</code> holds the frozen parameters \(\theta_n\) of the current outer iteration. Lines 9 and 10 copy the online parameters into it every \(C\) gradient steps, which ends one outer iteration and starts the next: \(K = C\). A target network is the outer loop of fitted Q iteration, held in memory.</p>
+    <p>Now push the three levers to the extreme: one gradient step per outer iteration (\(C = 1\)), warm start (the code never resets \(\theta\)), and online data used once. The update is then a single step on one transition toward a target built from the latest parameters: Watkins' Q-learning. At the other end, a fixed logged batch and each fit run to convergence give Ernst's FQI or Riedmiller's NFQI. DQN sits in between.</p>
+    <p class="pt">Why not the others</p>
+    <ul>
+      <li><b>(a)</b> 32 is the minibatch size, not the number of gradient steps; and nothing here evaluates a policy to convergence.</li>
+      <li><b>(b)</b> <code>theta_target</code> is refreshed every \(C\) steps, so it is not \(\theta_0\); \(C = 1\) is the opposite end from fitting to convergence.</li>
+      <li><b>(c)</b> A periodic copy is not an average (the exponential moving average is a variant), and double Q needs a second estimate to evaluate the selected action.</li>
+    </ul>
+  </div>
+  <p class="rehearses"><b>Rehearses:</b> reading code as an instance of the FQI recipe; the levers; Q-learning as an extreme case.</p>
+</article>
+
+<article class="q" id="q4" data-type="mcq" data-core="1" data-min="2" data-block="B">
+  <div class="q-head"><span class="q-num">Q4</span><span class="tag core">core</span><span class="tag min">2 min</span></div>
+  <div class="stem">
+    <p>In the code of Q3, replace <code>theta_target</code> by <code>theta</code> on line 3. Why is line 4, the stop gradient, now needed to stay within the recipe, and what would the gradient do without it?</p>
+  </div>
+  <ol class="opts">
+    <li data-correct><span class="letter">a</span><span>In the recipe the targets are fixed numbers during the fit, as labels are in any regression. Without the stop gradient the gradient would also flow through \(\max_{a'} q(s', a'; \theta)\): that is gradient descent on the squared Bellman residual, a different method</span></li>
+    <li><span class="letter">b</span><span>Without the stop gradient the gradient is undefined, because the max is not differentiable</span></li>
+    <li><span class="letter">c</span><span>The stop gradient only reduces the variance of the gradient; the method and its fixed point stay the same</span></li>
+    <li><span class="letter">d</span><span>The stop gradient makes the projected Bellman operator a contraction in the sup norm</span></li>
+  </ol>
+  <div class="actions"><span class="verdict"></span></div>
+  <div class="expl" hidden>
+    <p class="pt">Answer: (a)</p>
+    <p>Fitted Q iteration is two nested loops: compute targets, then run a regression on those targets. A call to <code>fit</code> in scikit-learn does not differentiate its labels. Once line 3 uses <code>theta</code>, the targets depend on the parameters being trained, so the stop gradient is what tells autodiff to treat them as constants. Without it, the gradient of \((q(s,a;\theta) - r - \gamma \max_{a'} q(s',a';\theta))^2\) has a second term that moves the target toward the prediction. That is the gradient of the squared Bellman residual, a different objective with, in general, a different solution.</p>
+    <p class="pt">Why not the others</p>
+    <ul>
+      <li><b>(b)</b> The max is differentiable almost everywhere (the gradient flows through the selected action), so autodiff would happily compute it.</li>
+      <li><b>(c)</b> It changes the method, not only its variance: the full gradient minimizes a different loss.</li>
+      <li><b>(d)</b> A stop gradient is an implementation of "freeze the targets"; it gives no contraction property.</li>
+    </ul>
+  </div>
+  <p class="rehearses"><b>Rehearses:</b> stop gradient = frozen targets; fitted Q iteration is not gradient descent on one loss.</p>
+</article>
+
+<article class="q" id="q5" data-type="work" data-core="1" data-min="6" data-block="B">
+  <div class="q-head"><span class="q-num">Q5</span><span class="tag core">core</span><span class="tag min">6 min, on paper</span></div>
+  <div class="stem">
+    <p><em>A new method from the same recipe.</em> A problem has a finite horizon \(T\), no discount, and no reward after the last decision. The state space is continuous, so you fit one Q-function \(q(s, a; \theta_t)\) per stage \(t = 1, \dots, T-1\), from transitions \((s_i, a_i, r_i, s'_i)\). Change the outer loop of the recipe in Q3.</p>
+  </div>
+  <ol class="parts" type="a">
+    <li>Write the new outer loop and the target \(y_i\) of stage \(t\).</li>
+    <li>How many fits does the method make? Does it need \(\mathsf{L}\) to be a contraction to stop? Why?</li>
+    <li>Which method of the first half of the course was already an instance of this recipe, with a nearest-node lookup or a linear interpolation as the fit?</li>
+  </ol>
+  <div class="actions"><button type="button" class="reveal">Show solution</button></div>
+  <div class="sol" hidden>
+    <p class="pt">(a) Loop and target</p>
+    <p>With a finite horizon, the value depends on how many stages remain, so the outer loop is no longer "repeat until convergence" but a backward sweep over stages:</p>
+    \[ \textbf{for } t = T-1, T-2, \dots, 1: \qquad y_i = r_i + \max_{a'} q(s'_i, a'; \theta_{t+1}), \quad q(\cdot, \cdot; \theta_T) \equiv 0. \]
+    <p>Then fit \(\theta_t\) to the pairs \(((s_i, a_i), y_i)\). Each stage has its own parameters, so the greedy policy \(\pi_t(s) = \arg\max_a q(s, a; \theta_t)\) depends on \(t\), as it must with a finite horizon. Warm starting \(\theta_t\) at \(\theta_{t+1}\) still makes sense.</p>
+    <p class="pt">(b) Number of fits</p>
+    <ul>
+      <li>Exactly \(T - 1\) fits, one per stage.</li>
+      <li>No contraction is needed: the method is not a fixed-point iteration. It stops after a fixed number of steps, like backward induction, and this is why it needs no discount either.</li>
+    </ul>
+    <p class="pt">(c) The earlier instance</p>
+    <p>Backward induction on a grid with an interpolated cost-to-go. The reservoir code of October 15 rounded the next storage to the nearest grid node (a zero-order hold), and on October 26 the cost-to-go was interpolated linearly between nodes. Both are this recipe with an interpolator as <code>fit</code>, run over stages instead of iterations.</p>
+    <p class="res">Fitted backward induction: \(T-1\) regressions, each on targets built from the fit of the next stage.</p>
+  </div>
+  <p class="rehearses"><b>Rehearses:</b> deriving a new method by changing one lever of the recipe; seeing DP with interpolation as a fitted method.</p>
+</article>
+
+<h2 data-block="C">C. Targets that are too good to be true <small>the maximization bias and double Q</small></h2>
+
+<article class="q" id="q6" data-type="work" data-core="1" data-min="6" data-block="C">
+  <div class="q-head"><span class="q-num">Q6</span><span class="tag core">core</span><span class="tag min">6 min, on paper</span></div>
+  <div class="stem">
+    <p>A game studio trains an agent with fitted Q iteration. The agent <strong>maximizes</strong> its score, and its predicted values keep growing above the scores it actually obtains. At a next state \(s'\) the game offers two actions, both worth exactly 10. Each estimate is \(\hat\mu(a) = 10 + \varepsilon_a\), where \(\varepsilon_1, \varepsilon_2\) are independent and equal to \(-1\) or \(+1\) with probability \(\tfrac12\) each.</p>
+  </div>
+  <ol class="parts" type="a">
+    <li>For each of the four outcomes of \((\varepsilon_1, \varepsilon_2)\), compute \(\max_a \hat\mu(a)\). Then compute \(\mathbb E[\max_a \hat\mu(a)]\) and \(\max_a \mathbb E[\hat\mu(a)]\). With \(\gamma = 0.9\), by how much is the target \(r + \gamma \max_a \hat\mu(a)\) too high on average?</li>
+    <li>Double Q-learning keeps a second, independent estimate \(\hat\mu'(a) = 10 + \varepsilon'_a\). It <em>selects</em> \(\hat a = \arg\max_a \hat\mu(a)\) with the first and <em>evaluates</em> \(\hat\mu'(\hat a)\) with the second. Compute \(\mathbb E[\hat\mu'(\hat a)]\) and say why the bias disappears.</li>
+  </ol>
+  <div class="actions"><button type="button" class="reveal">Show solution</button></div>
+  <div class="sol" hidden>
+    <p class="pt">(a) The maximization bias by hand</p>
+    <p>The max is 9 only when both estimates are low. In the three other outcomes, at least one estimate is 11, so the max is 11.</p>
+    <table>
+      <tr><th>\((\varepsilon_1, \varepsilon_2)\)</th><th>\((-1,-1)\)</th><th>\((-1,+1)\)</th><th>\((+1,-1)\)</th><th>\((+1,+1)\)</th></tr>
+      <tr><td>\(\max_a \hat\mu(a)\)</td><td>9</td><td>11</td><td>11</td><td>11</td></tr>
+    </table>
+    <p>Each outcome has probability \(\tfrac14\):</p>
+    \[ \mathbb E\big[\max_a \hat\mu(a)\big] = \frac{9 + 11 + 11 + 11}{4} = 10.5, \qquad \max_a \mathbb E\big[\hat\mu(a)\big] = \max\{10, 10\} = 10. \]
+    <p>Each estimate is unbiased, yet the max of the estimates is not: the max is convex, so Jensen's inequality gives \(\mathbb E[\max] \ge \max \mathbb E\). The target multiplies this by \(\gamma\):</p>
+    <p class="res">Too high by \(0.9 \times 0.5 = 0.45\) on average, at every update. The fitted values feed the next targets, so the excess accumulates.</p>
+    <p class="pt">(b) The double estimator</p>
+    <p>Whatever action \(\hat a\) the first estimate selects, the noise \(\varepsilon'_{\hat a}\) of the second estimate is independent of that choice and has mean zero. So \(\mathbb E[\hat\mu'(\hat a) \mid \hat a] = 10\), and by the law of iterated expectations</p>
+    \[ \mathbb E\big[\hat\mu'(\hat a)\big] = \mathbb E\big[\,\mathbb E[\hat\mu'(\hat a) \mid \hat a]\,\big] = 10. \]
+    <p>In (a) the same noise did two jobs: it picked the action whose noise happened to be high, then reported that high value. Decoupling selection from evaluation removes the upward bias. (When the actions differ in value, a small downward bias can remain.)</p>
+  </div>
+  <p class="rehearses"><b>Rehearses:</b> the maximization bias as an expectation over noise; why double Q works.</p>
+</article>
+
+<h2 data-block="D">D. A short horizon and a learned cost-to-go <small>MPC between trajectory optimization and DP</small></h2>
+
+<article class="q" id="q7" data-type="work" data-core="1" data-min="8" data-block="D">
+  <div class="q-head"><span class="q-num">Q7</span><span class="tag core">core</span><span class="tag min">8 min, on paper</span></div>
+  <div class="stem">
+    <p>A warehouse robot goes from A to the dock G and <strong>minimizes</strong> the total cost written on the arrows. It is controlled by MPC: from its current node it looks \(N\) moves ahead, adds a terminal cost \(V_f\) at the node reached after \(N\) moves (\(V_f = 0\) at G), picks the cheapest such path, applies only its first move, and replans.</p>
+    <figure class="graph">
+      <svg viewBox="0 0 330 170" role="img" aria-label="Graph: A to B cost 1, A to C cost 3, B to D cost 1, C to E cost 2, D to G cost 9, E to G cost 1">
+        <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+        <g stroke="currentColor" stroke-width="1.6" marker-end="url(#arr)">
+          <line x1="58" y1="74" x2="118" y2="40"/>
+          <line x1="58" y1="96" x2="118" y2="130"/>
+          <line x1="152" y1="30" x2="212" y2="30"/>
+          <line x1="152" y1="140" x2="212" y2="140"/>
+          <line x1="248" y1="40" x2="290" y2="72"/>
+          <line x1="248" y1="130" x2="290" y2="98"/>
+        </g>
+        <g fill="none" stroke="currentColor" stroke-width="1.6">
+          <circle cx="40" cy="85" r="17"/><circle cx="135" cy="30" r="17"/><circle cx="135" cy="140" r="17"/>
+          <circle cx="230" cy="30" r="17"/><circle cx="230" cy="140" r="17"/><circle cx="305" cy="85" r="17"/>
+        </g>
+        <g fill="currentColor" font-size="15" text-anchor="middle" dominant-baseline="central" font-family="IBM Plex Sans, sans-serif">
+          <text x="40" y="85">A</text><text x="135" y="30">B</text><text x="135" y="140">C</text>
+          <text x="230" y="30">D</text><text x="230" y="140">E</text><text x="305" y="85">G</text>
+        </g>
+        <g fill="currentColor" font-size="14" text-anchor="middle" font-weight="600" font-family="IBM Plex Sans, sans-serif">
+          <text x="80" y="48">1</text><text x="80" y="128">3</text><text x="182" y="22">1</text>
+          <text x="182" y="160">2</text><text x="278" y="46">9</text><text x="278" y="130">1</text>
+        </g>
+      </svg>
+    </figure>
+  </div>
+  <ol class="parts" type="a">
+    <li>At A, compute the score of the best path that starts with each first move (to B, to C), and the move MPC applies, for: \(N = 1\), \(V_f = 0\); \(N = 2\), \(V_f = 0\); \(N = 3\), \(V_f = 0\); and \(N = 1\), \(V_f = J^\star\), with \(J^\star(B) = 10\), \(J^\star(C) = 3\).</li>
+    <li>Which equation of dynamic programming guarantees that the last case picks an optimal move? What is MPC with \(N = 1\) and \(V_f = J^\star\) called?</li>
+    <li>The robot cannot compute \(J^\star\), so \(V_f\) is learned by fitted value iteration: \(\hat V(B) = 5\), \(\hat V(C) = 4\), \(\hat V(D) = 6\), \(\hat V(E) = 2\). Compute the move with \(N = 1\) and with \(N = 2\). What does the longer horizon buy, and what does it cost at every step?</li>
+  </ol>
+  <div class="actions"><button type="button" class="reveal">Show solution</button></div>
+  <div class="sol" hidden>
+    <p class="pt">(a) MPC scores at A</p>
+    <p>A score is the sum of the arrow costs over the first \(N\) moves plus \(V_f\) at the node reached. For example, with \(N = 2\) and a first move to B, the path is A–B–D, with cost \(1 + 1 = 2\) and \(V_f(D) = 0\).</p>
+    <table>
+      <tr><th>MPC at A</th><th>via B</th><th>via C</th><th>move</th></tr>
+      <tr><td>\(N = 1\), \(V_f = 0\)</td><td>1</td><td>3</td><td>B</td></tr>
+      <tr><td>\(N = 2\), \(V_f = 0\)</td><td>\(1 + 1 = 2\)</td><td>\(3 + 2 = 5\)</td><td>B</td></tr>
+      <tr><td>\(N = 3\), \(V_f = 0\) (whole problem)</td><td>\(1 + 1 + 9 = 11\)</td><td>\(3 + 2 + 1 = 6\)</td><td>C</td></tr>
+      <tr><td>\(N = 1\), \(V_f = J^\star\)</td><td>\(1 + 10 = 11\)</td><td>\(3 + 3 = 6\)</td><td>C</td></tr>
+    </table>
+    <p class="res">Short horizons with no terminal cost are myopic and pick B; planning to the end or adding \(J^\star\) picks C, on the optimal path A–C–E–G of cost 6.</p>
+    <p class="pt">(b) Why one move is enough</p>
+    <p>The Bellman equation (principle of optimality):</p>
+    \[ J^\star(x) = \min_{x'} \big\{ c(x, x') + J^\star(x') \big\}. \]
+    <p>A move attains this min if and only if it starts an optimal path. With \(V_f = J^\star\), the MPC problem with \(N = 1\) <em>is</em> this min, so its move is optimal. It is the greedy (one-step lookahead) policy with respect to \(J^\star\), the way value iteration reads a policy off a value function.</p>
+    <p class="pt">(c) A learned terminal cost</p>
+    <table>
+      <tr><th>MPC at A</th><th>via B</th><th>via C</th><th>move</th></tr>
+      <tr><td>\(N = 1\), \(V_f = \hat V\)</td><td>\(1 + \hat V(B) = 6\)</td><td>\(3 + \hat V(C) = 7\)</td><td>B (wrong)</td></tr>
+      <tr><td>\(N = 2\), \(V_f = \hat V\)</td><td>\(1 + 1 + \hat V(D) = 8\)</td><td>\(3 + 2 + \hat V(E) = 7\)</td><td>C (right)</td></tr>
+    </table>
+    <ul>
+      <li>With \(N = 1\), the error of \(\hat V(B)\) (5 instead of 10) sends the robot the wrong way.</li>
+      <li>With \(N = 2\), exact arrow costs replace part of the learned cost-to-go, and the learned values it still uses are less wrong here (off by at most 3 instead of 5).</li>
+      <li>The price is a larger optimization problem to solve online at every step: MPC trades online computation for robustness to the errors of \(V_f\).</li>
+    </ul>
+  </div>
+  <p class="rehearses"><b>Rehearses:</b> MPC's horizon as a knob between the greedy policy of a fitted value function and full trajectory optimization.</p>
+</article>
+
+<h2 data-block="E">E. Continuous actions: amortizing the max <small>NFQCA, DDPG, two time scales</small></h2>
+
+<article class="q" id="q8" data-type="work" data-core="1" data-min="6" data-block="E">
+  <div class="q-head"><span class="q-num">Q8</span><span class="tag core">core</span><span class="tag min">6 min, on paper</span></div>
+  <div class="stem">
+    <p>A drone sets its thrust \(a \in \mathbb R\) in state \(s \in \mathbb R\) and <strong>maximizes</strong> its return. The current critic is \(q(s, a) = -(a - 2s)^2\). With continuous actions, \(\max_{a'} q(s', a')\) is an optimization problem to solve at every target and at every decision. NFQCA and DDPG amortize it with an actor \(\pi_w(s) = w\, s\), trained by gradient ascent on \(q(s, \pi_w(s))\), using the chain rule</p>
+    \[ \nabla_w\, q(s, \pi_w(s)) = \partial_a q(s, a)\big|_{a = \pi_w(s)} \cdot \partial_w \pi_w(s). \]
+  </div>
+  <ol class="parts" type="a">
+    <li>Take one actor step at the state \(s = 1\), from \(w = 1\), with step size \(\tfrac14\).</li>
+    <li>Where do repeated steps converge? Why do they stop there, and what is \(\pi_w(s)\) then?</li>
+  </ol>
+  <div class="actions"><button type="button" class="reveal">Show solution</button></div>
+  <div class="sol" hidden>
+    <p class="pt">(a) One actor step</p>
+    <p>Differentiate the critic in \(a\): \(\partial_a q(s, a) = -2(a - 2s)\). At \(s = 1\) the actor outputs \(a = \pi_1(1) = 1\).</p>
+    <table>
+      <tr><th>factor</th><th>value at \(s = 1\), \(w = 1\)</th></tr>
+      <tr><td>\(\partial_a q(1, a)\) at \(a = 1\)</td><td>\(-2(1 - 2) = 2\)</td></tr>
+      <tr><td>\(\partial_w \pi_w(1) = s\)</td><td>1</td></tr>
+      <tr><td>gradient</td><td>\(2 \times 1 = 2\)</td></tr>
+    </table>
+    <p class="res">New \(w = 1 + \tfrac14 \cdot 2 = \tfrac32\).</p>
+    <p class="pt">(b) Where it stops</p>
+    <p>In general the gradient is \(-2(ws - 2s)\cdot s = 2s^2(2 - w)\), which vanishes when \(w = 2\). There \(\partial_a q(s, \pi_w(s)) = 0\): the actor satisfies the first-order condition of \(\max_a q(s, a)\) in every state, and since \(q\) is concave in \(a\), \(\pi_w(s) = 2s = \arg\max_a q(s, a)\).</p>
+    <p class="res">The actor has learned the solution map of the inner maximization; no optimization runs at decision time. MPC's explicit solution map is the same idea.</p>
+  </div>
+  <p class="rehearses"><b>Rehearses:</b> the actor update by the chain rule; amortized optimization.</p>
+</article>
+
+<article class="q" id="q9" data-type="mcq" data-core="1" data-min="2" data-block="E">
+  <div class="q-head"><span class="q-num">Q9</span><span class="tag core">core</span><span class="tag min">2 min</span></div>
+  <div class="stem">
+    <p>The critic must track the current actor while the actor moves. Which set of statements is right?</p>
+  </div>
+  <ol class="opts">
+    <li><span class="letter">a</span><span>Make the actor faster than the critic, by giving it a larger learning rate; policy iteration is the limit of an infinitely fast actor</span></li>
+    <li><span class="letter">b</span><span>The two time scales only matter with a replay buffer; without one, any learning rates work</span></li>
+    <li><span class="letter">c</span><span>Use the same learning rate for both, so that neither variable dominates; this is what Arrow-Hurwicz prescribes</span></li>
+    <li data-correct><span class="letter">d</span><span>Make the critic faster: several critic steps per actor step, or a larger critic learning rate. Policy iteration is the limit where policy evaluation is run to convergence. Arrow-Hurwicz needed the same separation, with the multipliers \(\lambda\) as the fast inner variables</span></li>
+  </ol>
+  <div class="actions"><span class="verdict"></span></div>
+  <div class="expl" hidden>
+    <p class="pt">Answer: (d)</p>
+    <p>This was announced in class as an exam question. The actor climbs the critic, so the critic must be accurate for the current actor: it is the inner problem. Two ways to make it faster: take more critic updates per actor update, or crank up the critic's learning rate. Policy iteration is the extreme where each improvement waits for an exact evaluation. The primal-dual Arrow-Hurwicz iteration on \(\min_z \max_\lambda \mathcal L(z, \lambda)\) had the same structure in the first half of the course, with the maximization over \(\lambda\) as the inner problem. Both are nested problems solved by gradient steps at two speeds.</p>
+    <p class="pt">Why not the others</p>
+    <ul>
+      <li><b>(a)</b> Backwards: a fast actor would climb a critic that describes an older policy.</li>
+      <li><b>(b)</b> The nesting comes from the problem, not from the replay buffer.</li>
+      <li><b>(c)</b> Equal rates give no separation of time scales, which is what both settings need.</li>
+    </ul>
+  </div>
+  <p class="rehearses"><b>Rehearses:</b> two time scales across actor-critic, policy iteration and Arrow-Hurwicz.</p>
+</article>
+
+<h2 data-block="F">F. Derivative estimation <small>December 7: score function and reparameterization</small></h2>
+
+<article class="q" id="q10" data-type="mcq" data-core="1" data-min="2" data-block="F">
+  <div class="q-head"><span class="q-num">Q10</span><span class="tag core">core</span><span class="tag min">2 min</span></div>
+  <div class="stem">
+    <p>We want the derivative of \(J(\theta) = \mathbb E_{x \sim p(x;\theta)}[f(x)]\). We draw \(x_1, \dots, x_N\) from \(p(\cdot\,;\theta)\), form \(\frac1N \sum_i f(x_i)\), and differentiate this average with respect to \(\theta\), treating the samples as fixed numbers. What do we get?</p>
+  </div>
+  <ol class="opts">
+    <li><span class="letter">a</span><span>An unbiased estimate of \(J'(\theta)\), because the sample average is unbiased for \(J(\theta)\)</span></li>
+    <li><span class="letter">b</span><span>An unbiased estimate with high variance, which a baseline fixes</span></li>
+    <li data-correct><span class="letter">c</span><span>Zero, since \(f\) does not depend on \(\theta\): the estimate misses the whole derivative, which comes from the dependence of the samples' distribution on \(\theta\)</span></li>
+    <li><span class="letter">d</span><span>\(J'(\theta)\) exactly, as \(N \to \infty\)</span></li>
+  </ol>
+  <div class="actions"><span class="verdict"></span></div>
+  <div class="expl" hidden>
+    <p class="pt">Answer: (c)</p>
+    <p>Write the expectation as an integral and differentiate it:</p>
+    \[ J'(\theta) = \int f(x)\, \frac{\partial p(x;\theta)}{\partial \theta}\, dx. \]
+    <p>All of \(\theta\) sits in the density, not in \(f\). Differentiating the sample average with the samples frozen gives \(\frac1N\sum_i \partial_\theta f(x_i) = 0\), which ignores how moving \(\theta\) moves the samples. When \(f\) also depends on \(\theta\), the naive estimate keeps only the term \(\mathbb E[\partial_\theta f]\) and is biased for the same reason. The integral above is not an expectation (\(\partial_\theta p\) is not a density), so we must rewrite it as one: by a change of measure (score function) or a change of variables (reparameterization).</p>
+    <p class="pt">Why not the others</p>
+    <ul>
+      <li><b>(a)</b> An unbiased estimate of \(J\) does not give an unbiased estimate of \(J'\) by differentiating it with the samples held fixed: the samples depend on \(\theta\).</li>
+      <li><b>(b)</b> The problem is bias, not variance: the estimate is zero on average.</li>
+      <li><b>(d)</b> More samples do not help: the average of zeros is zero.</li>
+    </ul>
+  </div>
+  <p class="rehearses"><b>Rehearses:</b> why the derivative of an expectation needs care when the distribution depends on \(\theta\).</p>
+</article>
+
+<article class="q" id="q11" data-type="work" data-core="1" data-min="8" data-block="F">
+  <div class="q-head"><span class="q-num">Q11</span><span class="tag core">core</span><span class="tag min">8 min, on paper</span></div>
+  <div class="stem">
+    <p>Let \(x \sim \mathcal N(\theta, 1)\) and \(f(x) = x^2\), so \(J(\theta) = \mathbb E[x^2] = \theta^2 + 1\) and \(J'(\theta) = 2\theta\). Write \(x = \theta + \epsilon\) with \(\epsilon \sim \mathcal N(0, 1)\). You may use \(\mathbb E[\epsilon] = \mathbb E[\epsilon^3] = \mathbb E[\epsilon^5] = 0\), \(\mathbb E[\epsilon^2] = 1\), \(\mathbb E[\epsilon^4] = 3\), \(\mathbb E[\epsilon^6] = 15\).</p>
+  </div>
+  <ol class="parts" type="a">
+    <li><em>Score function.</em> Compute \(\partial_\theta \log p(x;\theta)\) and write the one-sample estimator \(\hat g_{\mathrm{SF}} = f(x)\, \partial_\theta \log p(x;\theta)\) in terms of \(\theta\) and \(\epsilon\). Check that it is unbiased.</li>
+    <li><em>Reparameterization.</em> Write the one-sample estimator \(\hat g_{\mathrm{RP}} = f'(x)\, \partial_\theta x\) in terms of \(\theta\) and \(\epsilon\). Check that it is unbiased.</li>
+    <li>At \(\theta = 1\), compute both estimators for the draws \(\epsilon \in \{-1, 0, 1\}\), then the variance of each estimator. Which one would you use here, and why?</li>
+  </ol>
+  <div class="actions"><button type="button" class="reveal">Show solution</button></div>
+  <div class="sol" hidden>
+    <p class="pt">(a) Score function</p>
+    <p>The log-density of \(\mathcal N(\theta, 1)\) is \(\log p(x;\theta) = -\tfrac12 (x - \theta)^2 + \text{const}\), so</p>
+    \[ \partial_\theta \log p(x;\theta) = x - \theta = \epsilon, \qquad \hat g_{\mathrm{SF}} = (\theta + \epsilon)^2\, \epsilon = \theta^2\epsilon + 2\theta\epsilon^2 + \epsilon^3. \]
+    <p>Taking expectations term by term: \(\theta^2 \cdot 0 + 2\theta \cdot 1 + 0 = 2\theta\). <span class="res">Unbiased.</span></p>
+    <p class="pt">(b) Reparameterization</p>
+    <p>Here \(x = \theta + \epsilon\), so \(\partial_\theta x = 1\) and \(f'(x) = 2x\):</p>
+    \[ \hat g_{\mathrm{RP}} = 2(\theta + \epsilon), \qquad \mathbb E[\hat g_{\mathrm{RP}}] = 2\theta. \]
+    <p class="res">Unbiased.</p>
+    <p class="pt">(c) Numbers at \(\theta = 1\) and variances</p>
+    <p>For example, with \(\epsilon = 1\): \(x = 2\), so \(\hat g_{\mathrm{SF}} = 4 \times 1 = 4\) and \(\hat g_{\mathrm{RP}} = 2 \times 2 = 4\).</p>
+    <table>
+      <tr><th>\(\epsilon\)</th><th>\(x\)</th><th>\(\hat g_{\mathrm{SF}} = x^2 \epsilon\)</th><th>\(\hat g_{\mathrm{RP}} = 2x\)</th></tr>
+      <tr><td>\(-1\)</td><td>0</td><td>0</td><td>0</td></tr>
+      <tr><td>0</td><td>1</td><td>0</td><td>2</td></tr>
+      <tr><td>1</td><td>2</td><td>4</td><td>4</td></tr>
+    </table>
+    <p>The exact derivative is \(J'(1) = 2\). Variance of the reparameterization estimator: \(\operatorname{Var}(2(\theta + \epsilon)) = 4\operatorname{Var}(\epsilon) = 4\).</p>
+    <p>Variance of the score function estimator: \(\operatorname{Var} = \mathbb E[\hat g_{\mathrm{SF}}^2] - (2\theta)^2\). Expand \((\theta + \epsilon)^4 \epsilon^2\) and keep the even powers of \(\epsilon\):</p>
+    \[ \mathbb E\big[(\theta+\epsilon)^4\epsilon^2\big] = \theta^4\,\mathbb E[\epsilon^2] + 6\theta^2\,\mathbb E[\epsilon^4] + \mathbb E[\epsilon^6] = \theta^4 + 18\theta^2 + 15. \]
+    <p>So \(\operatorname{Var}(\hat g_{\mathrm{SF}}) = \theta^4 + 14\theta^2 + 15\), which is 30 at \(\theta = 1\).</p>
+    <p class="res">Both are unbiased; at \(\theta = 1\) the variances are 30 (score function) and 4 (reparameterization). Use reparameterization: \(f\) is smooth and we can differentiate it, so the local slope \(f'(x)\) carries far more information than the value \(f(x)\) weighted by a zero-mean score.</p>
+    <ul>
+      <li>The score function estimator only evaluates \(f\): it is the one to use for a black-box simulator, a step objective such as \(\mathbf 1\{x > 0\}\) (whose slope is zero almost everywhere), or a discrete \(x\).</li>
+      <li>Reparameterization needs a differentiable path \(x = g(\epsilon, \theta)\) and a differentiable \(f\): this is how SAC trains its Gaussian actor through the critic.</li>
+    </ul>
+  </div>
+  <p class="rehearses"><b>Rehearses:</b> deriving both estimators on a Gaussian; checking unbiasedness; comparing variances.</p>
+</article>
+
+<article class="q" id="q12" data-type="mcq" data-core="1" data-min="3" data-block="F">
+  <div class="q-head"><span class="q-num">Q12</span><span class="tag core">core</span><span class="tag min">3 min</span></div>
+  <div class="stem">
+    <p>A stochastic policy \(\pi_\theta(a \mid s)\) generates trajectories \(\tau = (s_1, a_1, r_1, \dots, s_T, a_T, r_T)\) in an MDP with unknown dynamics \(p(s' \mid s, a)\), and we <strong>maximize</strong> \(J(\theta) = \mathbb E_\tau[G(\tau)]\), with \(G(\tau) = \sum_t r_t\). The score function estimator needs \(\nabla_\theta \log p(\tau;\theta)\). Which statement is right?</p>
+  </div>
+  <ol class="opts">
+    <li><span class="letter">a</span><span>\(\nabla_\theta \log p(\tau;\theta)\) needs the derivative of \(p(s' \mid s, a)\), so REINFORCE needs a differentiable model, like NFQCA</span></li>
+    <li data-correct><span class="letter">b</span><span>\(\nabla_\theta \log p(\tau;\theta) = \sum_t \nabla_\theta \log \pi_\theta(a_t \mid s_t)\), because the initial distribution and the dynamics do not depend on \(\theta\). The reward before \(t\) can be dropped from the weight of step \(t\), and a baseline \(b(s_t)\) such as \(v^\pi(s_t)\) can be subtracted, both without bias</span></li>
+    <li><span class="letter">c</span><span>The estimator works only for continuous actions, since \(\log \pi_\theta(a \mid s)\) must be differentiable in \(a\)</span></li>
+    <li><span class="letter">d</span><span>Any baseline keeps the estimator unbiased, including one that depends on the action \(a_t\), such as \(q(s_t, a_t)\)</span></li>
+  </ol>
+  <div class="actions"><span class="verdict"></span></div>
+  <div class="expl" hidden>
+    <p class="pt">Answer: (b)</p>
+    <p>The probability of a trajectory is a product, and the log turns it into a sum:</p>
+    \[ \log p(\tau;\theta) = \log p_0(s_1) + \sum_t \Big[ \log \pi_\theta(a_t \mid s_t) + \log p(s_{t+1} \mid s_t, a_t) \Big]. \]
+    <p>Only the policy terms depend on \(\theta\), so the dynamics drop out of the gradient: \(\nabla_\theta J = \mathbb E\big[G(\tau) \sum_t \nabla_\theta \log \pi_\theta(a_t \mid s_t)\big]\). We need samples of trajectories, not the model. This is REINFORCE.</p>
+    <p>Two refinements keep it unbiased and lower its variance. Both use the zero-mean score identity \(\mathbb E_{a \sim \pi}[\nabla_\theta \log \pi_\theta(a \mid s)] = 0\).</p>
+    <ul>
+      <li><em>Reward-to-go.</em> A reward received before time \(t\) is fixed once \(s_t\) is reached, so its product with the score at \(t\) has mean zero: replace \(G\) by \(\sum_{k \ge t} r_k\).</li>
+      <li><em>Baseline.</em> A function \(b(s_t)\) of the state only is a constant given \(s_t\), so subtracting it adds a mean-zero term: a control variate. Taking \(b = v^\pi\) gives the advantage \(q^\pi - v^\pi\) in expectation, and learning \(v^\pi\) gives actor-critic. RLOO and GRPO estimate it instead by averaging several rollouts from the same prompt.</li>
+    </ul>
+    <p class="pt">Why not the others</p>
+    <ul>
+      <li><b>(a)</b> The dynamics cancel; differentiating through the model is what the pathwise estimator would need.</li>
+      <li><b>(c)</b> \(\log \pi_\theta\) must be differentiable in \(\theta\), not in \(a\): it works for discrete actions too, for example tokens of a language model.</li>
+      <li><b>(d)</b> A baseline that depends on \(a_t\) is no longer constant given \(s_t\); its product with the score does not have mean zero in general, so it adds bias.</li>
+    </ul>
+  </div>
+  <p class="rehearses"><b>Rehearses:</b> REINFORCE from the score function estimator; why it is model-free; reward-to-go and baselines as zero-mean corrections.</p>
+</article>
+
+<article class="q" id="q13" data-type="mcq" data-core="1" data-min="3" data-block="F">
+  <div class="q-head"><span class="q-num">Q13</span><span class="tag core">core</span><span class="tag min">3 min</span></div>
+  <div class="stem">
+    <p>An episode has two steps, with \(\gamma = 1\): rewards \(r_1 = 1\), \(r_2 = 2\), and a critic with \(v(s_1) = 2\), \(v(s_2) = 1\), \(v(s_3) = 0\) at the end. The TD residuals are \(\delta_t = r_t + \gamma v(s_{t+1}) - v(s_t)\), and generalized advantage estimation (GAE) uses \(\hat A^\lambda_t = \sum_k (\gamma\lambda)^k \delta_{t+k}\). What are \(\hat A^\lambda_1\) for \(\lambda = 0\), \(\lambda = 1\) and \(\lambda = \tfrac12\)?</p>
+  </div>
+  <ol class="opts">
+    <li><span class="letter">a</span><span>1, 0 and \(\tfrac12\): \(\lambda = 0\) is the Monte Carlo return minus \(v\), \(\lambda = 1\) is one-step bootstrapping</span></li>
+    <li><span class="letter">b</span><span>\(-1\), 3 and 1</span></li>
+    <li data-correct><span class="letter">c</span><span>0, 1 and \(\tfrac12\): \(\lambda = 0\) keeps only \(\delta_1\) (one-step bootstrapping), \(\lambda = 1\) gives \(G_1 - v(s_1) = 3 - 2\) by a telescoping sum, and \(\lambda\) moves continuously between the two</span></li>
+    <li><span class="letter">d</span><span>0 for every \(\lambda\), because the TD residuals have mean zero</span></li>
+  </ol>
+  <div class="actions"><span class="verdict"></span></div>
+  <div class="expl" hidden>
+    <p class="pt">Answer: (c)</p>
+    <p>First the two residuals:</p>
+    <table>
+      <tr><th>\(t\)</th><th>\(r_t + \gamma v(s_{t+1}) - v(s_t)\)</th><th>\(\delta_t\)</th></tr>
+      <tr><td>1</td><td>\(1 + 1 - 2\)</td><td>0</td></tr>
+      <tr><td>2</td><td>\(2 + 0 - 1\)</td><td>1</td></tr>
+    </table>
+    <p>Then \(\hat A^\lambda_1 = \delta_1 + \lambda\,\delta_2 = \lambda\): 0, 1 and \(\tfrac12\).</p>
+    <p>With \(\lambda = 1\) the sum telescopes, because each \(v(s_{t+1})\) added by \(\delta_t\) is subtracted by \(\delta_{t+1}\):</p>
+    \[ \delta_1 + \delta_2 = r_1 + r_2 + v(s_3) - v(s_1) = G_1 - v(s_1) = 3 - 2 = 1. \]
+    <p>So \(\lambda = 1\) is the Monte Carlo return minus the baseline of Q12: no bias from the critic, but the variance of the whole return. \(\lambda = 0\) trusts the critic after one step: low variance, but biased if \(v\) is wrong. GAE turns the number of bootstrapped steps into a continuous knob.</p>
+    <p class="pt">Why not the others</p>
+    <ul>
+      <li><b>(a)</b> The ends are swapped.</li>
+      <li><b>(b)</b> These numbers do not come from the residuals: \(\delta_1 = 0\), so \(\hat A^0_1 = 0\).</li>
+      <li><b>(d)</b> The residuals have mean zero only if \(v = v^\pi\) and averaged over trajectories; on one trajectory they are not zero.</li>
+    </ul>
+  </div>
+  <p class="rehearses"><b>Rehearses:</b> TD residuals, the telescoping identity behind GAE, and \(\lambda\) as the bias-variance knob.</p>
+</article>
+
+</div>
+
+<div class="deck" role="toolbar" aria-label="Presenter controls">
+  <span class="where" id="deck-where"></span>
+  <span class="block-name" id="deck-block"></span>
+  <span class="spacer"></span>
+  <button type="button" id="deck-prev">← Prev</button>
+  <button type="button" id="deck-reveal" class="primary">Reveal (R)</button>
+  <button type="button" id="deck-next">Next →</button>
+  <button type="button" id="deck-exit">Exit (Esc)</button>
+</div>
+
+<script>
+(function () {
+  const allQs = Array.from(document.querySelectorAll('.q'));
+  const blockNames = {};
+  document.querySelectorAll('h2[data-block]').forEach(h => {
+    blockNames[h.dataset.block] = h.childNodes[0].textContent.trim();
+  });
+  const STORE = 'ift6162-final-practice-v1';
+  let state = {};
+  try { state = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (e) { state = {}; }
+  function save() { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) {} }
+
+  function reveal(q, pickedIndex) {
+    q.classList.add('revealed');
+    const expl = q.querySelector('.expl, .sol');
+    if (expl) expl.hidden = false;
+    const btn = q.querySelector('button.reveal');
+    if (btn) btn.hidden = true;
+    const v = q.querySelector('.verdict');
+    if (v && q.dataset.type === 'mcq') {
+      const opts = q.querySelectorAll('.opts li');
+      if (pickedIndex == null) { v.textContent = ''; }
+      else if (opts[pickedIndex].hasAttribute('data-correct')) { v.textContent = 'Correct.'; v.className = 'verdict ok'; }
+      else { v.textContent = 'Not this one. See why below.'; v.className = 'verdict no'; }
+    }
+  }
+  function applyState(q) {
+    const s = state[q.id];
+    if (!s) return;
+    if (s.picked != null) {
+      const opts = q.querySelectorAll('.opts li');
+      if (opts[s.picked]) opts[s.picked].classList.add('picked');
+    }
+    if (s.revealed) reveal(q, s.picked);
+  }
+  function updateProgress() {
+    const done = allQs.filter(q => state[q.id] && state[q.id].revealed).length;
+    const el = document.getElementById('progress');
+    if (el) el.textContent = done + ' / ' + allQs.length + ' revealed';
+  }
+
+  allQs.forEach(q => {
+    q.querySelectorAll('.opts li').forEach((li, i) => {
+      li.addEventListener('click', () => {
+        if (q.classList.contains('revealed')) return;
+        q.querySelectorAll('.opts li').forEach(o => o.classList.remove('picked'));
+        li.classList.add('picked');
+        state[q.id] = { picked: i, revealed: true };
+        save();
+        reveal(q, i);
+        updateProgress();
+      });
+    });
+    const btn = q.querySelector('button.reveal');
+    if (btn) btn.addEventListener('click', () => {
+      state[q.id] = { revealed: true };
+      save();
+      reveal(q, null);
+      updateProgress();
+    });
+    applyState(q);
+  });
+  updateProgress();
+
+  document.getElementById('btn-reset').addEventListener('click', () => {
+    state = {}; save();
+    allQs.forEach(q => {
+      q.classList.remove('revealed');
+      q.querySelectorAll('.opts li').forEach(o => o.classList.remove('picked'));
+      const expl = q.querySelector('.expl, .sol'); if (expl) expl.hidden = true;
+      const btn = q.querySelector('button.reveal'); if (btn) btn.hidden = false;
+      const v = q.querySelector('.verdict'); if (v) { v.textContent = ''; v.className = 'verdict'; }
+    });
+    updateProgress();
+  });
+
+  // Core-only filter (study mode and presenter order).
+  let coreOnly = false;
+  const coreBtn = document.getElementById('btn-core');
+  function activeQs() { return coreOnly ? allQs.filter(q => q.dataset.core) : allQs; }
+  function applyCoreFilter() {
+    allQs.forEach(q => { q.hidden = coreOnly && !q.dataset.core; });
+    coreBtn.textContent = 'Core only: ' + (coreOnly ? 'on' : 'off');
+  }
+  coreBtn.addEventListener('click', () => { coreOnly = !coreOnly; applyCoreFilter(); });
+
+  // Presenter mode: one question at a time, independent of the study-mode answers.
+  let presenting = false, cur = 0;
+  const body = document.body;
+  function show(i) {
+    const qs = activeQs();
+    cur = Math.max(0, Math.min(qs.length - 1, i));
+    allQs.forEach(q => q.classList.remove('current'));
+    const q = qs[cur];
+    q.classList.add('current'); q.hidden = false;
+    document.getElementById('deck-where').textContent = (cur + 1) + ' / ' + qs.length + '  ·  ' + q.dataset.min + ' min' + (q.dataset.core ? '  ·  core' : '');
+    document.getElementById('deck-block').textContent = blockNames[q.dataset.block] || '';
+    q.scrollTop = 0;
+    try { history.replaceState(null, '', '#' + q.id); } catch (e) {}
+  }
+  function currentQ() { return activeQs()[cur]; }
+  function presenterReveal() {
+    const q = currentQ();
+    q.classList.add('revealed');
+    const expl = q.querySelector('.expl, .sol'); if (expl) expl.hidden = false;
+  }
+  function presenterHide(q) {
+    if (!q) return;
+    if (state[q.id] && state[q.id].revealed) return; // keep the student's own reveal
+    q.classList.remove('revealed');
+    const expl = q.querySelector('.expl, .sol'); if (expl) expl.hidden = true;
+  }
+  function enter(i) {
+    presenting = true; body.classList.add('presenter');
+    show(i == null ? 0 : i);
+    try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {}); } catch (e) {}
+  }
+  function exit() {
+    presenting = false; body.classList.remove('presenter');
+    allQs.forEach(q => { q.classList.remove('current'); presenterHide(q); });
+    applyCoreFilter();
+    try { document.fullscreenElement && document.exitFullscreen(); } catch (e) {}
+  }
+  document.getElementById('btn-presenter').addEventListener('click', () => enter(0));
+  document.getElementById('deck-prev').addEventListener('click', () => { presenterHide(currentQ()); show(cur - 1); });
+  document.getElementById('deck-next').addEventListener('click', () => { presenterHide(currentQ()); show(cur + 1); });
+  document.getElementById('deck-reveal').addEventListener('click', presenterReveal);
+  document.getElementById('deck-exit').addEventListener('click', exit);
+  document.addEventListener('keydown', e => {
+    if (!presenting) return;
+    if (e.key === 'ArrowRight' || e.key === 'PageDown') { presenterHide(currentQ()); show(cur + 1); e.preventDefault(); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { presenterHide(currentQ()); show(cur - 1); e.preventDefault(); }
+    else if (e.key === 'r' || e.key === 'R' || e.key === ' ') { presenterReveal(); e.preventDefault(); }
+    else if (e.key === 'Escape') { exit(); }
+  });
+
+  // Deep link: #q7 jumps to that card in study mode.
+  const m = /^#(q\d+)$/.exec(location.hash || '');
+  if (m) { const t = document.getElementById(m[1]); if (t) t.scrollIntoView(); }
+})();
+</script>
+</body>
+</html>
