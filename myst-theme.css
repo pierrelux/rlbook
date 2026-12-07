@@ -1420,3 +1420,33 @@ iframe {
 @media (max-width: 454px) { .propofol-infusion-replay > div > div { height: 1110px; } }
 @media (max-width: 399px) { .propofol-infusion-replay > div > div { height: 1070px; } }
 @media (max-width: 364px) { .propofol-infusion-replay > div > div { height: 1090px; } }
+
+/* Gradient estimation comparison (two SVG panels + summary strip + readout). */
+.gradient-estimation-replay > div > div {
+  height: 675px;
+  padding-bottom: 0 !important;
+  width: 100% !important;
+}
+@media (max-width: 767px) { .gradient-estimation-replay > div > div { height: 710px; } }
+@media (max-width: 644px) { .gradient-estimation-replay > div > div { height: 1040px; } }
+@media (max-width: 480px) { .gradient-estimation-replay > div > div { height: 1120px; } }
+
+/* Policy gradients lab (#view=gae and #view=ppo). */
+.pg-gae-replay > div > div, .pg-ppo-replay > div > div {
+  padding-bottom: 0 !important;
+  width: 100% !important;
+}
+.pg-gae-replay > div > div { height: 470px; }
+.pg-ppo-replay > div > div { height: 520px; }
+@media (max-width: 767px) {
+  .pg-gae-replay > div > div { height: 500px; }
+  .pg-ppo-replay > div > div { height: 560px; }
+}
+@media (max-width: 644px) {
+  .pg-gae-replay > div > div { height: 790px; }
+  .pg-ppo-replay > div > div { height: 610px; }
+}
+@media (max-width: 480px) {
+  .pg-gae-replay > div > div { height: 840px; }
+  .pg-ppo-replay > div > div { height: 660px; }
+}
