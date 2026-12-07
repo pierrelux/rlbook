@@ -33,9 +33,9 @@
     }
    ],
    "drive": "https://drive.google.com/file/d//view",
-   "duration_ms": 6544690,
+   "duration_ms": 5585267,
    "thumb": "2026-12-07.jpg",
-   "paragraphs": 115,
+   "paragraphs": 110,
    "cleaned": true,
    "tldr": [
     {
@@ -99,7 +99,7 @@
       "en": "Reward-to-go from the zero-mean score identity",
       "fr": "Les récompenses à venir grâce à l'identité du score de moyenne nulle"
      },
-     "p": 62,
+     "p": 61,
      "exam": true
     },
     {
@@ -107,7 +107,7 @@
       "en": "Control variates and the optimal coefficient",
       "fr": "Variables de contrôle et coefficient optimal"
      },
-     "p": 66,
+     "p": 65,
      "exam": true
     },
     {
@@ -115,7 +115,7 @@
       "en": "From the optimal baseline to the value function",
       "fr": "De la valeur de référence optimale à la fonction de valeur"
      },
-     "p": 74,
+     "p": 73,
      "exam": true
     },
     {
@@ -123,7 +123,7 @@
       "en": "Generalized advantage estimation",
       "fr": "Estimation généralisée de l'avantage"
      },
-     "p": 86,
+     "p": 84,
      "exam": true
     },
     {
@@ -131,7 +131,7 @@
       "en": "Reparameterization (change of variable, IPA)",
       "fr": "Reparamétrisation (changement de variable, IPA)"
      },
-     "p": 93,
+     "p": 91,
      "exam": true
     },
     {
@@ -139,7 +139,7 @@
       "en": "Gumbel-Softmax for discrete actions",
       "fr": "Gumbel-Softmax pour les actions discrètes"
      },
-     "p": 101,
+     "p": 99,
      "exam": false
     },
     {
@@ -147,7 +147,7 @@
       "en": "GFlowNets and path consistency learning",
       "fr": "GFlowNets et apprentissage par cohérence des chemins"
      },
-     "p": 110,
+     "p": 105,
      "exam": false
     }
    ]
